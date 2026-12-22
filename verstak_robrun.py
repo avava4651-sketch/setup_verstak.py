@@ -23,7 +23,7 @@ APP = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolv
 LIBRARY = APP / "mods_library"
 CONFIG = APP / "config.json"
 LOG = APP / "verstak.log"
-VERSION = "2.0"
+VERSION = "2.1"
 ASSETS = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 DELAY = 90  # пауза между кадрами фона, мс
 KEY_FORMAT = re.compile(r"VRS(-[A-Z0-9]{5}){4}")
@@ -76,8 +76,8 @@ def remove(game, name):
     return skipped
 
 
-PANEL, EDGE = "#141416", "#27272b"
-GOLD, GOLD_BG = "#d1b47a", "#2b261b"
+PANEL, EDGE = "#170f24", "#2b1c44"
+GOLD, GOLD_BG = "#a98bff", "#2a1f4a"
 # Боковая панель: (значок, название); строка без значка — заголовок группы
 MENU = [("⌂", "Главная"), ("≡", "Все моды"), ("", "Оружие и эффекты"),
         ("⌖", "Оружие"), ("♪", "Звуки"), ("✳", "Эффекты"), ("⁄", "Трассеры"),
@@ -467,7 +467,7 @@ class App(tk.Tk):
             write(stage, x, 434, value, 10, bold=True)
             write(stage, x, 455, note if len(note) <= 26 else note[:25] + "…", 8, MUTE)
             if i:
-                stage.create_line(x - 12, 406, x - 12, 460, fill="#45454c")
+                stage.create_line(x - 12, 406, x - 12, 460, fill="#4b3076")
 
         icons = {name: icon for icon, name in MENU if icon}
         for i, page in enumerate(("Все моды", "Одежда", "Небо и мир", "Прицел", "Интерфейс", "Оптимизация")):
@@ -647,12 +647,12 @@ class App(tk.Tk):
     def chip(self, box, x, y, w, label, command, kind="line", bg=PANEL):
         """Кнопка-капсула: white — белая, line — контурная, danger — красная."""
         fill, edge, ink, lit = {
-            "white": ("#ececee", None, "#111113", "#ffffff"),
-            "line": ("#19191c", "#323237", INK, "#26262b"),
-            "danger": ("#19191c", "#3d2229", "#ff9aa8", "#2a191e"),
+            "white": ("#ececee", None, "#140d20", "#ffffff"),
+            "line": ("#1d122d", "#372356", INK, "#2b1b43"),
+            "danger": ("#1d122d", "#3d2229", "#ff9aa8", "#241738"),
         }[kind]
         if command is None:
-            ink, edge = "#66666b", "#27272b"
+            ink, edge = "#6b45a9", "#2b1c44"
         normal = pill(w, 32, fill, bg=bg, edge=edge)
         hover = pill(w, 32, lit, bg=bg, edge=GOLD if kind == "line" else edge)
         box.images += [normal, hover]
@@ -672,8 +672,8 @@ class App(tk.Tk):
         box.tag_bind(tag, "<Button-1>", lambda e: command())
 
     def toggle(self, box, x, y, on, command):
-        box.images += [pill(40, 22, GOLD if on else "#3a3a40", 29 if on else 11, bg=PANEL,
-                            knob_color="#141416" if on else "#ffffff")]
+        box.images += [pill(40, 22, GOLD if on else "#3f2964", 29 if on else 11, bg=PANEL,
+                            knob_color="#170f24" if on else "#ffffff")]
         tag = f"t{x}_{y}"
         box.create_image(x, y, image=box.images[-1], anchor="nw", tags=tag)
         box.tag_bind(tag, "<Button-1>", lambda e: command(not on))
@@ -707,8 +707,8 @@ class App(tk.Tk):
         chosen = config.get("language", "auto")
         shown = "Русский" if tools.language == "ru" else "English"
         write(app, 18, 52, f"{tr('Язык')} · {shown}", 9, MUTE)
-        app.images += [pill(280, 34, "#0f0f11", bg=PANEL, edge=EDGE),
-                       pill(90, 28, "#35322d", bg="#0f0f11", edge="#56514a")]
+        app.images += [pill(280, 34, "#120c1c", bg=PANEL, edge=EDGE),
+                       pill(90, 28, "#342858", bg="#120c1c", edge="#5b4a8c")]
         app.create_image(15, 66, image=app.images[-2], anchor="nw")
         for i, (value, label) in enumerate((("auto", "Windows"), ("ru", "Русский"), ("en", "English"))):
             x, tag = 18 + i * 92, f"lang_{value}"
@@ -806,7 +806,7 @@ class App(tk.Tk):
             card.create_text(18, 25, text=name.split("/")[-1][:50], anchor="w", fill=INK,
                              font=("Segoe UI", 11, "bold"))
             on = name in state
-            image = pill(46, 24, GOLD if on else "#3a3a40", 34 if on else 12, bg=FIELD,
+            image = pill(46, 24, GOLD if on else "#3f2964", 34 if on else 12, bg=FIELD,
                          knob_color=BG if on else "#ffffff")
             switch = tk.Button(card, image=image, bg=FIELD, activebackground=FIELD, bd=0,
                                relief="flat", cursor="hand2",

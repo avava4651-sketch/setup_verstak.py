@@ -4,9 +4,9 @@ import tkinter as tk
 from setup_verstak import BG, INK, MUTE, mix, pill
 from tools import tr
 
-PANEL, EDGE, TILE = "#141416", "#27272b", "#0f0f11"
-GOLD = "#e8c468"
-COLORS = ("#ffffff", "#3cff14", "#00e5ff", "#ff2bd1", "#ffe600", "#ff3b3b", "#d1b47a")
+PANEL, EDGE, TILE = "#170f24", "#2b1c44", "#120c1c"
+GOLD = "#b69cff"
+COLORS = ("#ffffff", "#3cff14", "#00e5ff", "#ff2bd1", "#ffe600", "#ff3b3b", "#a98bff")
 SHAPES = ("Точка", "Крест", "Крест + точка", "Крест с зазором", "Т-образный",
           "Круг", "Круг + точка", "Круг + крест", "Кольцо с разрывами", "Квадрат",
           "Ромб", "Треугольник", "Шеврон", "Звезда", "Косой крест",
@@ -35,7 +35,7 @@ def draw(canvas, cx, cy, data, zoom, tag="aim", color=None):
     """Рисует прицел: сначала чёрная обводка, поверх неё цвет."""
     s, w, g = data["size"] * zoom, data["width"] * zoom, data["gap"] * zoom
     shape, color = data["shape"], color or data["color"]
-    layers = [(data["outline"] * zoom, "#000000")] if data["outline"] else []
+    layers = [(data["outline"] * zoom, "#020103")] if data["outline"] else []
     for extra, fill in layers + [(0, color)]:
         width = w + 2 * extra
 
@@ -227,7 +227,7 @@ def slider(app, box, x, y, width, data, key, label, low, high, changed):
     state = {"pos": (data[key] - low) / (high - low)}
     box.create_text(x, y + 8, text=label, anchor="w", fill=INK, font=("Segoe UI", 10, "bold"))
     number = box.create_text(x + width, y + 8, anchor="e", fill=GOLD, font=("Consolas", 10))
-    box.create_line(x, line_y, x + width, line_y, width=6, capstyle="round", fill="#2a2a2f", tags=tag)
+    box.create_line(x, line_y, x + width, line_y, width=6, capstyle="round", fill="#2f1e4a", tags=tag)
     bar = box.create_line(x, line_y, x, line_y, width=6, capstyle="round", fill=GOLD, tags=tag)
     knob = box.create_image(x, line_y, image=box.images[0], tags=tag)
     # Невидимая полоса пошире, чтобы по ползунку было легко попасть
@@ -267,7 +267,7 @@ def slider(app, box, x, y, width, data, key, label, low, high, changed):
 def tracers(app):
     color = app.saved("tracer").get("color", COLORS[0])
     heading(app, "Трассеры")
-    view = tk.Canvas(app.body, width=760, height=220, bg="#0f0f11", highlightthickness=1,
+    view = tk.Canvas(app.body, width=760, height=220, bg="#120c1c", highlightthickness=1,
                      highlightbackground=EDGE)
     view.pack(anchor="w", pady=8)
     for x1, y1, x2, y2 in ((40, 180, 520, 70), (160, 200, 700, 90), (60, 90, 420, 40)):

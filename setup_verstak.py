@@ -3,8 +3,8 @@ import functools, os, subprocess, sys, threading, tkinter as tk, urllib.request
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
-BG, INK, MUTE, ACC = "#0b0b0c", "#ececee", "#8e8e93", "#2c2c31"
-FIELD, LIGHT = "#1b1b1e", "#d1b47a"
+BG, INK, MUTE, ACC = "#0d0915", "#ececee", "#8e8e93", "#3b2a66"
+FIELD, LIGHT = "#1f1430", "#a98bff"
 PAYLOAD = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "Verstak.exe"
 # Прямая ссылка https на Verstak.exe. Если пусто, программа берётся из самого установщика.
 DOWNLOAD_URL = ""
@@ -75,7 +75,7 @@ def pill(w, h, color, knob=None, radius=None, bg=BG, edge=None, knob_color="#fff
 
     clear = bg is None  # углы прозрачные: кнопка лежит поверх картинки
     if clear:
-        bg = "#141416"
+        bg = "#170f24"
     side = int(r) + 2
     for y in range(h):
         if knob is None and w > 2 * side:
@@ -120,7 +120,7 @@ class Setup(tk.Tk):
         head.bind("<ButtonPress-1>", self.grab_window)
         head.bind("<B1-Motion>", self.drag_window)
         self.label("Верстак", 22, LIGHT, "bold")
-        self.label("Меню оформления, игру не меняет · сборка 5", 10, MUTE)
+        self.label("Меню оформления, игру не меняет · версия 2.1", 10, MUTE)
         self.label("Папка установки", 11, INK, "bold")
         row = tk.Frame(self, bg=BG)
         row.pack(fill="x", pady=4)
@@ -132,7 +132,7 @@ class Setup(tk.Tk):
         field.create_window(14, 17, window=entry, anchor="w", width=468)
         field.pack(side="left")
         change = rounded(row, "Изменить", 92, 30, ACC, "#ffffff", self.choose)
-        lit = pill(92, 30, "#3d3d44")
+        lit = pill(92, 30, "#4d3785")
         change.bind("<Enter>", lambda e, b=change, i=lit: b.config(image=i))
         change.bind("<Leave>", lambda e, b=change: b.config(image=b.image))
         change.config(font=("Segoe UI", 9, "bold"))
@@ -149,7 +149,7 @@ class Setup(tk.Tk):
         self.bar.pack(pady=12)
         self.button = rounded(self, "Установить", 260, 40, ACC, "#ffffff", self.install)
         self.button.pack(pady=(2, 0))
-        hover = pill(260, 40, "#3d3d44")
+        hover = pill(260, 40, "#4d3785")
         self.button.bind("<Enter>", lambda e: self.button.config(image=hover))
         self.button.bind("<Leave>", lambda e: self.button.config(image=self.button.image))
 
@@ -165,7 +165,7 @@ class Setup(tk.Tk):
         for i in range(13):
             t = i / 12
             t = t * t * (3 - 2 * t)  # мягкий разгон и торможение
-            frames.append(pill(52, 28, mix("#2a2a2f", LIGHT, t), 14 + 24 * t))
+            frames.append(pill(52, 28, mix("#2f1e4a", LIGHT, t), 14 + 24 * t))
         pos = 12 if var.get() else 0
         switch = tk.Button(row, image=frames[pos], bg=BG, activebackground=BG,
                            bd=0, relief="flat", cursor="hand2")
