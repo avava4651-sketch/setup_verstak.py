@@ -10,12 +10,14 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
 import preview
 import tools
+from layer import Layer
 from tools import tr
 from setup_verstak import ACC, BG, FIELD, INK, LIGHT, MUTE, Setup, mix, pill, rounded
 
@@ -23,9 +25,10 @@ APP = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolv
 LIBRARY = APP / "mods_library"
 CONFIG = APP / "config.json"
 LOG = APP / "verstak.log"
-VERSION = "2.3"
+VERSION = "2.4"
 ASSETS = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-DELAY = 90  # пауза между кадрами фона, мс
+FPS = 60
+DELAY = 1000 // FPS  # пауза между кадрами фона, мс
 KEY_FORMAT = re.compile(r"VRS(-[A-Z0-9]{5}){4}")
 # Впишите свои ссылки: пока строка пустая, кнопка сообщает, что ссылка не задана
 BUY_URL = TELEGRAM_URL = SITE_URL = ""
@@ -115,6 +118,14 @@ def canvas_button(canvas, x, y, w, label, color, command, ink="#ffffff"):
     canvas.tag_bind(tag, "<Leave>", lambda e: canvas.config(cursor=""))
 
 
+def frame(canvas, x, y, w, h, r=14, color=EDGE, tags=()):
+    """Закруглённый контур без заливки: фон виден насквозь."""
+    points = (x + r, y, x + r, y, x + w - r, y, x + w - r, y, x + w, y, x + w, y + r, x + w, y + r,
+              x + w, y + h - r, x + w, y + h - r, x + w, y + h, x + w - r, y + h, x + w - r, y + h,
+              x + r, y + h, x + r, y + h, x, y + h, x, y + h - r, x, y + h - r, x, y + r, x, y + r, x, y)
+    canvas.create_polygon(*points, smooth=True, fill="", outline=color, width=1, tags=tags)
+
+
 def fade_in(window, step=0):
     if not getattr(window, "animate", True):
         step = 16
@@ -135,6 +146,11 @@ class App(tk.Tk):
         super().__init__()
         self.title("Верстак")
         self.configure(bg=BG)
+        try:  # точный таймер Windows, иначе выше 32 кадров в секунду не получится
+            import ctypes
+            ctypes.windll.winmm.timeBeginPeriod(1)
+        except (AttributeError, OSError):
+            pass
         config = read_json(CONFIG)
         self.animate = config.get("animation", True)
         tools.set_language(config.get("language", "auto"))
@@ -199,7 +215,6 @@ class App(tk.Tk):
         self.side.pack(side="left", anchor="n", padx=(10, 0))
         self.side_main, self.root_frame = self.side, root
         self.side.active = pill(186, 27, FIELD, radius=9)
-        self.body = tk.Frame(root, bg=BG)
         self.open(self.page)
         # Заново подгоняем размер и скругление под главное окно
         self.show()
@@ -216,20 +231,13 @@ class App(tk.Tk):
             self.stage.destroy()
             self.stage, self.side = None, self.side_main
         self.draw_menu()
-        for child in self.body.winfo_children():
-            child.destroy()
         self.update_badge()
         pages = {"Главная": self.home, "Установленные": self.overview, "Настройки": self.settings,
                  "Профиль": self.profile,
                  "Прицел": lambda: preview.crosshair(self), "Трассеры": lambda: preview.tracers(self)}
-        if page == "Главная":
-            self.body.place_forget()
-        else:
-            # Фон виден за меню, заголовком и по краям; содержимое лежит поверх него
+        if page != "Главная":
             self.backdrop()
-            self.body.config(padx=10, pady=8)
-            self.body.place(x=210, y=48, width=780, height=604)
-            self.body.lift()
+            self.top = 56
         pages.get(page, self.mods)()
 
     def draw_menu(self):
@@ -339,8 +347,8 @@ class App(tk.Tk):
 
     def profile(self):
         saved = read_json(CONFIG).get("profile", [])
-        text(self.body, tr("Профиль"), 18, bold=True)
-        text(self.body, tr("Модов в сохранённом наборе: {}", len(saved)), color=MUTE)
+        self.line_of_text(tr("Профиль"), 18, bold=True)
+        self.line_of_text(tr("Модов в сохранённом наборе: {}", len(saved)), 11, MUTE)
         self.button(tr("Сохранить текущий набор"), self.save_profile, 260)
         if saved:
             self.button(tr("Применить профиль"), self.apply_profile, 260)
@@ -365,7 +373,13 @@ class App(tk.Tk):
         self.open(page)
 
     def button(self, value, command, width=200):
-        rounded(self.body, value, width, 40, ACC, "#ffffff", command).pack(anchor="w", pady=8)
+        box = self.block(width, 40, 6)
+        box.images.append(pill(width, 40, ACC, bg=None))
+        box.create_image(0, 0, image=box.images[-1], anchor="nw", tags="go")
+        box.create_text(width / 2, 20, text=value, fill="#ffffff", font=("Segoe UI", 10, "bold"), tags="go")
+        box.tag_bind("go", "<Button-1>", lambda e: command())
+        box.tag_bind("go", "<Enter>", lambda e: box.config(cursor="hand2"))
+        box.tag_bind("go", "<Leave>", lambda e: box.config(cursor=""))
 
     def minimize(self):
         try:
@@ -385,15 +399,23 @@ class App(tk.Tk):
 
     def load_frames(self):
         if not self.frames:
-            self.frames = [tk.PhotoImage(file=str(path)) for path in sorted((ASSETS / "bg").glob("*.gif"))]
+            self.paths = sorted((ASSETS / "bg").glob("*.gif"))
+            self.frames = [tk.PhotoImage(file=str(path)) for path in self.paths[:1]]
         return self.frames
 
-    def play_gif(self, canvas, item, i=0):
-        if canvas.winfo_exists() and self.animate and self.state() != "iconic":
-            canvas.itemconfig(item, image=self.frames[i])
-            i = (i + 1) % len(self.frames)
-        if canvas.winfo_exists() and self.animate:
-            canvas.after(DELAY, self.play_gif, canvas, item, i)
+    def play_gif(self, canvas, item):
+        """60 кадров в секунду. Номер кадра берётся по часам: на слабом ПК кадры
+        пропускаются, но движение не замедляется."""
+        if not canvas.winfo_exists():
+            return
+        start = time.monotonic()
+        if self.animate and self.state() != "iconic":
+            if len(self.frames) < len(self.paths):  # догружаем по кадру, чтобы окно не зависало
+                self.frames.append(tk.PhotoImage(file=str(self.paths[len(self.frames)])))
+            canvas.itemconfig(item, image=self.frames[int(start * FPS) % len(self.frames)])
+        if self.animate:
+            spent = int((time.monotonic() - start) * 1000)
+            canvas.after(max(1, DELAY - spent), self.play_gif, canvas, item)
 
     def launch(self):
         def start():
@@ -433,6 +455,7 @@ class App(tk.Tk):
             stage.tag_lower(back)
             self.play_gif(stage, back)
 
+        frame(stage, 8, 46, 194, 560)
         write(stage, 14, 24, "Верстак", 14, LIGHT, True)
         stage.create_text(892, 24, text=self.badge["text"], anchor="e", fill=INK, font=("Segoe UI", 9))
         self.link(stage, 924, 24, "—", self.minimize)
@@ -447,6 +470,9 @@ class App(tk.Tk):
         """Главная: гифка на всё окно, меню и кнопки поверх неё."""
         state, ready, config = self.installed(), self.valid(), read_json(CONFIG)
         stage = self.backdrop()
+        frame(stage, 220, 392, 760, 82)
+        for i in range(6):
+            frame(stage, 220 + i % 3 * 256, 482 + i // 3 * 60, 248, 52, 12)
         write(stage, 244, 110, "ВЕРСТАК", 9)
         write(stage, 242, 154, "ROB RUN", 38, bold=True)
         if ready:
@@ -510,45 +536,28 @@ class App(tk.Tk):
         self.chip(stage, 892, 606, 86, tr("Все") + "  →", lambda: self.go("Профиль"), bg=None)
 
     def overview(self):
-        """Страница «Установлено»: по строке на каждый раздел."""
-        state, ready = self.installed(), self.valid()
-        text(self.body, tr("Установлено"), 22, bold=True)
-        text(self.body, tr("Что сейчас в игре. Убирайте по одному — остальное останется"), 9, MUTE)
-        frame = self.panel(self.body, 760, 440, "")
-        frame.pack(anchor="w", pady=(8, 0))
-        rows = tk.Canvas(frame, width=740, height=424, bg=PANEL, highlightthickness=0, yscrollincrement=23)
-        rows.images = []
-        frame.create_window(8, 8, window=rows, anchor="nw")
+        """Страница «Установлено»: что осталось в игре от прошлых версий."""
+        state = self.installed()
+        self.line_of_text(tr("Установлено"), 22, bold=True)
+        self.line_of_text(tr("Что сейчас в игре. Убирайте по одному — остальное останется"), 9, MUTE)
+        rows = self.block(760, 450, 8)
         groups = [(c, [n for n in state if n.startswith(c + "/")]) for c in CATEGORIES]
         other = [n for n in state if n.split("/")[0] not in CATEGORIES]
         if other:
             groups.append(("Другое", other))
+        half = (len(groups) + 1) // 2
         for i, (category, mods) in enumerate(groups):
-            y = i * 46
-            label = rows.create_text(12, y + 23, text=tr(category), anchor="w", fill=INK,
-                                     font=("Segoe UI", 10, "bold"))
-            write(rows, rows.bbox(label)[2] + 10, y + 22,
-                  "✓ " + tr("в игре") if mods else tr("не установлено"), 8, GREEN if mods else MUTE)
-            target = "Все моды" if category == "Другое" else category
-            self.chip(rows, 540, y + 7, 100, tr("Настроить"), lambda t=target: self.go(t))
-            self.chip(rows, 654, y + 7, 76, tr("Убрать"),
+            x, y = i // half * 386, i % half * 50
+            frame(rows, x, y, 374, 44, 12)
+            write(rows, x + 12, y + 14, tr(category), 10, bold=True)
+            write(rows, x + 12, y + 31, "✓ " + tr("в игре") if mods else tr("не установлено"), 8,
+                  GREEN if mods else MUTE)
+            self.chip(rows, x + 288, y + 6, 76, tr("Убрать"),
                       (lambda m=mods: self.remove_many(m)) if mods else None, "danger")
-        rows.config(scrollregion=(0, 0, 740, len(groups) * 46))
-
-        def wheel(event):
-            if rows.winfo_exists():
-                rows.yview_scroll(-2 if event.num == 4 or event.delta > 0 else 2, "units")
-
-        for event in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            self.bind_all(event, wheel)
-
-
-        foot = tk.Canvas(self.body, width=760, height=34, bg=BG, highlightthickness=0)
-        foot.images = []
-        foot.pack(anchor="w", pady=(10, 0))
+        foot = self.block(760, 34, 6)
         write(foot, 2, 17, tr("Остались моды от прошлой версии." if state else "Игра не изменена."),
               9, GOLD if state else GREEN)
-        self.chip(foot, 628, 1, 130, tr("Убрать всё"), self.reset if state else None, "danger", bg=BG)
+        self.chip(foot, 628, 1, 130, tr("Убрать всё"), self.reset if state else None, "danger")
 
     def remove_many(self, names):
         self.run(lambda: sum(remove(Path(self.game), n) for n in names))
@@ -648,16 +657,26 @@ class App(tk.Tk):
     def save(self, **values):
         write_json(CONFIG, {**read_json(CONFIG), **values})
 
-    def panel(self, parent, w, h, title):
-        box = tk.Canvas(parent, width=w, height=h, bg=BG, highlightthickness=0)
-        box.images = [pill(w, h, PANEL, radius=14, edge=EDGE)]
-        box.create_image(0, 0, image=box.images[0], anchor="nw")
+    def block(self, w, h, gap=4, x=224):
+        """Следующий блок страницы, прямо поверх фона."""
+        layer = Layer(self.stage, x, self.top + gap)
+        self.top += h + 2 * gap
+        return layer
+
+    def line_of_text(self, value, size=11, color=INK, bold=False):
+        write(self.block(760, int(size * 1.7), 2), 0, size * .85, value, size, color, bold)
+
+    def panel(self, parent, w, h, title, x=224):
+        box = Layer(self.stage, x, self.top)
+        frame(box, 0, 0, w, h)
         if title:
             write(box, 18, 25, tr(title), 11, bold=True)
         return box
 
     def chip(self, box, x, y, w, label, command, kind="line", bg=PANEL):
         """Кнопка-капсула: white — белая, line — контурная, danger — красная."""
+        if isinstance(box, Layer) or box is self.stage:
+            bg = None
         fill, edge, ink, lit = {
             "white": ("#ececee", None, "#140d20", "#ffffff"),
             "line": ("#1d122d", "#372356", INK, "#2b1b43"),
@@ -684,7 +703,7 @@ class App(tk.Tk):
         box.tag_bind(tag, "<Button-1>", lambda e: command())
 
     def toggle(self, box, x, y, on, command):
-        box.images += [pill(40, 22, GOLD if on else "#3f2964", 29 if on else 11, bg=PANEL,
+        box.images += [pill(40, 22, GOLD if on else "#3f2964", 29 if on else 11, bg=None if isinstance(box, Layer) else PANEL,
                             knob_color="#170f24" if on else "#ffffff")]
         tag = f"t{x}_{y}"
         box.create_image(x, y, image=box.images[-1], anchor="nw", tags=tag)
@@ -700,13 +719,10 @@ class App(tk.Tk):
 
     def settings(self):
         config, state, ready = read_json(CONFIG), self.installed(), self.valid()
-        text(self.body, tr("Настройки"), 22, bold=True)
-        text(self.body, tr("Управление программой и файлами игры"), 9, MUTE)
-
-        row = tk.Frame(self.body, bg=BG)
-        row.pack(anchor="w", pady=(8, 0))
-        account = self.panel(row, 440, 150, "Аккаунт")
-        account.pack(side="left")
+        self.line_of_text(tr("Настройки"), 22, bold=True)
+        self.line_of_text(tr("Управление программой и файлами игры"), 9, MUTE)
+        self.top += 8
+        account = self.panel(None, 440, 150, "Аккаунт")
         write(account, 18, 60, (config.get("name") or os.environ.get("USERNAME") or tr("Игрок"))[:32],
               10, bold=True)
         write(account, 18, 80, tr("Ключ: {} · модов установлено: {}",
@@ -714,13 +730,13 @@ class App(tk.Tk):
         self.chip(account, 18, 102, 130, tr("Изменить ключ"), self.key_window, "white")
         self.chip(account, 156, 102, 100, tr("Профиль"), lambda: self.go("Профиль"))
 
-        app = self.panel(row, 310, 150, "Программа")
-        app.pack(side="left", padx=(10, 0))
+        app = self.panel(None, 310, 150, "Программа", x=674)
+        self.top += 158
         chosen = config.get("language", "auto")
         shown = "Русский" if tools.language == "ru" else "English"
         write(app, 18, 52, f"{tr('Язык')} · {shown}", 9, MUTE)
-        app.images += [pill(280, 34, "#120c1c", bg=PANEL, edge=EDGE),
-                       pill(90, 28, "#342858", bg="#120c1c", edge="#5b4a8c")]
+        app.images += [pill(280, 34, "#120c1c", bg=None, edge=EDGE),
+                       pill(90, 28, "#342858", bg=None, edge="#5b4a8c")]
         app.create_image(15, 66, image=app.images[-2], anchor="nw")
         for i, (value, label) in enumerate((("auto", "Windows"), ("ru", "Русский"), ("en", "English"))):
             x, tag = 18 + i * 92, f"lang_{value}"
@@ -734,16 +750,16 @@ class App(tk.Tk):
         write(app, 18, 124, tr("Анимация гифки"), 10, bold=True)
         self.toggle(app, 252, 113, self.animate, lambda on: self.set_option(animation=on))
 
-        folder = self.panel(self.body, 760, 118, "Папка игры")
-        folder.pack(anchor="w", pady=(8, 0))
+        folder = self.panel(None, 760, 86, "Папка игры")
+        self.top += 94
         self.chip(folder, 404, 10, 156, tr("Выбрать папку…"), self.choose)
         self.chip(folder, 568, 10, 174, tr("Найти через Steam"), self.find_steam)
         path = self.game if len(self.game) <= 84 else "…" + self.game[-83:]
         folder.create_text(18, 54, text=path or tr("Не выбрана"), anchor="w", fill=MUTE,
                            font=("Consolas" if path else "Segoe UI", 9))
 
-        back = self.panel(self.body, 760, 104, "Вернуть как было")
-        back.pack(anchor="w", pady=(8, 0))
+        back = self.panel(None, 760, 104, "Вернуть как было")
+        self.top += 112
         write(back, 18, 49, tr("Моды применены. Откат вернёт оригинальные файлы."
                               if state else "Моды не установлены."), 9, MUTE)
         foreign = tools.foreign_files(self.game, state) if ready else []
@@ -751,16 +767,15 @@ class App(tk.Tk):
         self.chip(back, 186, 62, 180, tr("Убрать чужие файлы"), self.clean if foreign else None)
         self.chip(back, 662, 62, 80, tr("Копии"), self.open_backups if ready else None)
 
-        support = self.panel(self.body, 760, 104, "Файл для поддержки")
-        support.pack(anchor="w", pady=(8, 0))
+        support = self.panel(None, 760, 104, "Файл для поддержки")
+        self.top += 112
         write(support, 18, 49, tr("Скопируйте verstak.log и вставьте в чат поддержки."), 9, MUTE)
         self.chip(support, 18, 62, 160, tr("Скопировать файл"),
                   lambda: self.support(tools.copy_file_to_clipboard), "white")
         self.chip(support, 186, 62, 180, tr("Показать в папке"),
                   lambda: self.support(tools.show_in_folder))
 
-        tk.Label(self.body, text=f"ВЕРСТАК   v{VERSION}     /     ROB RUN   {tools.game_build(self.game)}",
-                 bg=BG, fg=MUTE, font=("Consolas", 8)).pack(anchor="w", pady=(8, 0))
+        self.line_of_text(f"ВЕРСТАК   v{VERSION}     /     ROB RUN   {tools.game_build(self.game)}", 8, MUTE)
 
     def find_steam(self):
         path = tools.find_steam_game()
@@ -802,31 +817,20 @@ class App(tk.Tk):
             else:
                 found.add(folder.name)
         here = LIBRARY / self.page if self.page in CATEGORIES else LIBRARY
-        names = sorted(n for n in found
-                       if self.page == "Все моды" or (self.page == "Установленные" and n in state) or n.startswith(self.page + "/"))
-        text(self.body, tr(self.page), 18, bold=True)
-        text(self.body, tr("Только меню: в игре ничего не меняется."), 9, MUTE)
+        names = sorted(n for n in found if self.page == "Все моды" or n.startswith(self.page + "/"))
+        self.line_of_text(tr(self.page), 18, bold=True)
+        self.line_of_text(tr("Только меню: в игре ничего не меняется."), 9, MUTE)
         self.first = self.first if self.first < len(names) else 0
         if not names:
-            text(self.body, tr("Здесь пока пусто. Добавьте папку с модом."), color=MUTE)
+            self.line_of_text(tr("Здесь пока пусто. Добавьте папку с модом."), 11, MUTE)
             self.button(tr("Открыть папку модов"), lambda: os.startfile(here), 220)
             self.button(tr("Обновить список"), lambda: self.open(self.page), 220)
         for name in names[self.first:self.first + 5 - (len(names) > 5)]:
-            card = tk.Canvas(self.body, width=540, height=50, bg=BG, highlightthickness=0)
-            card.image = pill(540, 50, FIELD, radius=14)
-            card.create_image(0, 0, image=card.image, anchor="nw")
-            card.create_text(18, 25, text=name.split("/")[-1][:50], anchor="w", fill=INK,
-                             font=("Segoe UI", 11, "bold"))
+            card = self.block(540, 50, 3)
             on = name in state
-            image = pill(46, 24, GOLD if on else "#3f2964", 34 if on else 12, bg=FIELD,
-                         knob_color=BG if on else "#ffffff")
-            switch = tk.Button(card, image=image, bg=FIELD, activebackground=FIELD, bd=0,
-                               relief="flat", cursor="hand2",
-                               command=lambda n=name, o=on: self.switch(n, o))
-            switch.image = image
-            switch.config(highlightthickness=0)
-            card.create_window(520, 25, window=switch, anchor="e")
-            card.pack(pady=3, anchor="w")
+            frame(card, 0, 0, 540, 50, color=GOLD if on else EDGE)
+            write(card, 18, 25, name.split("/")[-1][:50], 11, bold=True)
+            self.toggle(card, 474, 14, on, lambda value, n=name, o=on: self.switch(n, o))
         if len(names) > 5:
             self.button(tr("Ещё моды"), self.more, 140)
         if self.installed():

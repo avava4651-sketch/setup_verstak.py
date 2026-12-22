@@ -2,6 +2,7 @@
 import tkinter as tk
 
 from setup_verstak import BG, INK, MUTE, mix, pill
+from layer import Layer
 from tools import tr
 
 PANEL, EDGE, TILE = "#170f24", "#2b1c44", "#120c1c"
@@ -18,17 +19,28 @@ SLIDERS = (("size", "Размер", 1, 20), ("width", "Толщина", 1, 6), (
 
 
 def heading(app, title):
-    for value, size, color in ((tr(title), 18, INK), (tr("Только предпросмотр: в игре ничего не меняется."), 9, MUTE)):
-        tk.Label(app.body, text=value, bg=BG, fg=color, font=("Segoe UI", size, "bold")).pack(anchor="w")
+    app.line_of_text(tr(title), 18, bold=True)
+    app.line_of_text(tr("Только предпросмотр: в игре ничего не меняется."), 9, MUTE)
+
+
+def outline(box, x, y, w, h, r=14, color=EDGE, tags=()):
+    points = (x + r, y, x + r, y, x + w - r, y, x + w - r, y, x + w, y, x + w, y + r, x + w, y + r,
+              x + w, y + h - r, x + w, y + h - r, x + w, y + h, x + w - r, y + h, x + w - r, y + h,
+              x + r, y + h, x + r, y + h, x, y + h, x, y + h - r, x, y + h - r, x, y + r, x, y + r, x, y)
+    box.create_polygon(*points, smooth=True, fill="", outline=color, width=1, tags=tags)
 
 
 def panel(app, w, h, pady=4):
-    """Блок с закруглённым контуром, чтобы не сливался с фоном."""
-    box = tk.Canvas(app.body, width=w, height=h, bg=BG, highlightthickness=0)
-    box.back = pill(w, h, PANEL, radius=14, edge=EDGE)
-    box.create_image(0, 0, image=box.back, anchor="nw")
-    box.pack(anchor="w", pady=pady)
+    """Блок с закруглённым контуром поверх фона."""
+    box = app.block(w, h, pady)
+    outline(box, 0, 0, w, h)
     return box
+
+
+def hit(box, x, y, w, h, tag):
+    """Прозрачная картинка, чтобы нажималась вся площадь, а не только контур."""
+    box.images.append(tk.PhotoImage(width=w, height=h))
+    box.create_image(x, y, image=box.images[-1], anchor="nw", tags=tag)
 
 
 def draw(canvas, cx, cy, data, zoom, tag="aim", color=None):
@@ -134,13 +146,11 @@ def animate(canvas, state, key, goal, paint):
 
 
 def swatches(app, parent, current, pick):
-    row = tk.Canvas(parent, width=760, height=34, bg=BG, highlightthickness=0)
-    row.pack(anchor="w", pady=2)
-    row.images = []
+    row = app.block(760, 34, 2)
     chosen = [current]
     for i, color in enumerate(COLORS):
         x, tag = 2 + i * 38, f"c{i}"
-        row.images.append(pill(24, 24, color))
+        row.images.append(pill(24, 24, color, bg=None))
         row.create_oval(x, 2, x + 30, 32, outline=GOLD, width=2, tags=(f"ring{i}", "ring"),
                         state="normal" if color == current else "hidden")
         row.create_image(x + 3, 5, image=row.images[-1], anchor="nw", tags=tag)
@@ -170,17 +180,15 @@ def crosshair(app):
         big = 4 if data["size"] + data["gap"] <= 7 else 2 if data["size"] + data["gap"] <= 16 else 1
         draw(view, 692, 58, data, big, "zoom")
 
-    view.create_rectangle(634, 8, 750, 108, fill=TILE, outline=EDGE)
+    outline(view, 634, 8, 116, 100, 10)
     view.create_text(692, 118, text=tr("ЛУПА"), fill=MUTE, font=("Segoe UI", 8))
 
-    grid = tk.Canvas(app.body, width=760, height=212, bg=BG, highlightthickness=0)
-    grid.pack(anchor="w", pady=2)
-    normal = [pill(146, 48, TILE, radius=11, edge=mix(EDGE, GOLD, i / 8)) for i in range(9)]
+    grid = app.block(760, 212, 2)
     tiles = {}
 
     def paint_tile(name):
         state, back, label = tiles[name]
-        grid.itemconfig(back, image=normal[round(state["level"])])
+        grid.itemconfig(back, outline=mix(EDGE, GOLD, state["level"] / 8))
         grid.itemconfig(label, fill=mix(MUTE, GOLD, state["level"] / 8))
 
     def glow(name, hover):
@@ -198,7 +206,9 @@ def crosshair(app):
     for i, name in enumerate(SHAPES):
         x, y, tag = i % 5 * 153, i // 5 * 53, f"s{i}"
         level = 8 if name == data["shape"] else 0
-        back = grid.create_image(x, y, image=normal[level], anchor="nw", tags=tag)
+        hit(grid, x, y, 146, 48, tag)
+        outline(grid, x, y, 146, 48, 11, mix(EDGE, GOLD, level / 8), (tag, f"b{i}"))
+        back = f"b{i}"
         icon = {**DEFAULT, "shape": name, "size": 4, "gap": 2, "width": 2, "outline": 0}
         draw(grid, x + 73, y + 18, icon, 1, tag)
         label = grid.create_text(x + 73, y + 38, text=tr(name), fill=mix(MUTE, GOLD, level / 8),
@@ -213,9 +223,9 @@ def crosshair(app):
         app.save(crosshair=data)
         redraw()
 
-    swatches(app, app.body, data["color"], pick_color)
+    swatches(app, None, data["color"], pick_color)
     box = panel(app, 760, 132)
-    box.images = [pill(18, 18, "#ffffff", bg=PANEL), pill(24, 24, "#ffffff", bg=PANEL, edge=GOLD)]
+    box.images = [pill(18, 18, "#ffffff", bg=None), pill(24, 24, "#ffffff", bg=None, edge=GOLD)]
     for i, (key, label, low, high) in enumerate(SLIDERS):
         slider(app, box, 20 + i % 2 * 380, 10 + i // 2 * 40, 340, data, key, tr(label), low, high, redraw)
     redraw()
@@ -231,7 +241,7 @@ def slider(app, box, x, y, width, data, key, label, low, high, changed):
     bar = box.create_line(x, line_y, x, line_y, width=6, capstyle="round", fill=GOLD, tags=tag)
     knob = box.create_image(x, line_y, image=box.images[0], tags=tag)
     # Невидимая полоса пошире, чтобы по ползунку было легко попасть
-    box.create_rectangle(x - 10, line_y - 11, x + width + 10, line_y + 11, outline="", fill="", tags=tag)
+    hit(box, x - 10, int(line_y) - 11, width + 20, 22, tag)
 
     def paint():
         px = x + width * state["pos"]
@@ -267,9 +277,7 @@ def slider(app, box, x, y, width, data, key, label, low, high, changed):
 def tracers(app):
     color = app.saved("tracer").get("color", COLORS[0])
     heading(app, "Трассеры")
-    view = tk.Canvas(app.body, width=760, height=220, bg="#120c1c", highlightthickness=1,
-                     highlightbackground=EDGE)
-    view.pack(anchor="w", pady=8)
+    view = panel(app, 760, 220, 8)
     for x1, y1, x2, y2 in ((40, 180, 520, 70), (160, 200, 700, 90), (60, 90, 420, 40)):
         view.create_line(x1, y1, x2, y2, fill=color, width=3, capstyle="round")
 
@@ -277,4 +285,4 @@ def tracers(app):
         app.save(tracer={"color": value})
         app.open("Трассеры")
 
-    swatches(app, app.body, color, pick)
+    swatches(app, None, color, pick)
