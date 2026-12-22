@@ -23,7 +23,7 @@ APP = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolv
 LIBRARY = APP / "mods_library"
 CONFIG = APP / "config.json"
 LOG = APP / "verstak.log"
-VERSION = "2.1"
+VERSION = "2.3"
 ASSETS = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 DELAY = 90  # пауза между кадрами фона, мс
 KEY_FORMAT = re.compile(r"VRS(-[A-Z0-9]{5}){4}")
@@ -200,7 +200,6 @@ class App(tk.Tk):
         self.side_main, self.root_frame = self.side, root
         self.side.active = pill(186, 27, FIELD, radius=9)
         self.body = tk.Frame(root, bg=BG)
-        self.body.pack(side="left", fill="both", expand=True, padx=20, pady=8)
         self.open(self.page)
         # Заново подгоняем размер и скругление под главное окно
         self.show()
@@ -223,6 +222,14 @@ class App(tk.Tk):
         pages = {"Главная": self.home, "Установленные": self.overview, "Настройки": self.settings,
                  "Профиль": self.profile,
                  "Прицел": lambda: preview.crosshair(self), "Трассеры": lambda: preview.tracers(self)}
+        if page == "Главная":
+            self.body.place_forget()
+        else:
+            # Фон виден за меню, заголовком и по краям; содержимое лежит поверх него
+            self.backdrop()
+            self.body.config(padx=10, pady=8)
+            self.body.place(x=210, y=48, width=780, height=604)
+            self.body.lift()
         pages.get(page, self.mods)()
 
     def draw_menu(self):
@@ -412,9 +419,8 @@ class App(tk.Tk):
         canvas.tag_bind(tag, "<Leave>", lambda e: enter(False))
         canvas.tag_bind(tag, "<Button-1>", lambda e: command())
 
-    def home(self):
-        """Главная: гифка на всё окно, меню и кнопки поверх неё."""
-        state, ready, config = self.installed(), self.valid(), read_json(CONFIG)
+    def backdrop(self):
+        """Анимированный фон, меню и заголовок окна: общие для всех вкладок."""
         stage = tk.Canvas(self.root_frame, width=1000, height=660, bg=BG, highlightthickness=0)
         stage.images = []
         stage.place(x=0, y=0)
@@ -435,6 +441,12 @@ class App(tk.Tk):
                    or (e.y < 48 and Setup.grab_window(self, e)))
         stage.bind("<B1-Motion>", lambda e: getattr(stage, "drag", False) and Setup.drag_window(self, e))
 
+        return stage
+
+    def home(self):
+        """Главная: гифка на всё окно, меню и кнопки поверх неё."""
+        state, ready, config = self.installed(), self.valid(), read_json(CONFIG)
+        stage = self.backdrop()
         write(stage, 244, 110, "ВЕРСТАК", 9)
         write(stage, 242, 154, "ROB RUN", 38, bold=True)
         if ready:
