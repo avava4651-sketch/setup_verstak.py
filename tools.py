@@ -102,6 +102,24 @@ EN = {
     "Убрать эти файлы? Они будут перенесены в _verstak\\removed:\n\n{}":
         "Remove these files? They will be moved to _verstak\\removed:\n\n{}",
     "Не удалось восстановить: {}": "Could not restore: {}",
+    "Только меню: в игре ничего не меняется.": "Menu only: nothing changes in the game.",
+    "Есть старые моды": "Old mods found",
+    "уберите их в «Установленные»": "remove them in “Installed”",
+    "Остались моды от прошлой версии.": "Mods from an earlier version remain.",
+    "Игра не изменена.": "The game is unchanged.",
+    "Только предпросмотр: в игре ничего не меняется.": "Preview only: nothing changes in the game.",
+    "ЛУПА ×4": "ZOOM ×4",
+    "Крест": "Cross",
+    "Т-образный": "T-shape",
+    "Косой крест": "X cross",
+    "Точка": "Dot",
+    "Круг": "Circle",
+    "Квадрат": "Square",
+    "Ромб": "Diamond",
+    "Размер": "Size",
+    "Толщина": "Thickness",
+    "Зазор": "Gap",
+    "Точка в центре": "Center dot",
 }
 language = "ru"
 

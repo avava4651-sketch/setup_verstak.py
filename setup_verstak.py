@@ -120,7 +120,7 @@ class Setup(tk.Tk):
         head.bind("<ButtonPress-1>", self.grab_window)
         head.bind("<B1-Motion>", self.drag_window)
         self.label("Верстак", 22, LIGHT, "bold")
-        self.label("Моды для Rob Run с откатом изменений · сборка 4", 10, MUTE)
+        self.label("Меню оформления, игру не меняет · сборка 5", 10, MUTE)
         self.label("Папка установки", 11, INK, "bold")
         row = tk.Frame(self, bg=BG)
         row.pack(fill="x", pady=4)

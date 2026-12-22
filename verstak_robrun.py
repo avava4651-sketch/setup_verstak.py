@@ -14,6 +14,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
+import preview
 import tools
 from tools import tr
 from setup_verstak import ACC, BG, FIELD, INK, LIGHT, MUTE, Setup, mix, pill, rounded
@@ -56,32 +57,6 @@ def safe_copy(src, dst):
     os.replace(tmp, dst)
 
 
-def install(game, mod, name=None):
-    name = name or mod.name
-    store = game / "_verstak"
-    store.mkdir(exist_ok=True)
-    state = read_json(store / "state.json")
-    if name in state:
-        raise ValueError(tr("Этот мод уже установлен."))
-    files = [p for p in mod.rglob("*") if p.is_file()]
-    if not files:
-        raise ValueError(tr("В папке мода нет файлов."))
-    taken = {name.lower() for items in state.values() for name in items}
-    clash = [p for p in files if p.relative_to(mod).as_posix().lower() in taken]
-    if clash:
-        raise ValueError(tr("Файл {} уже занят другим модом.", clash[0].name))
-    state[name] = {}
-    for src in files:
-        rel = src.relative_to(mod).as_posix()
-        dst = game / rel
-        backed_up = dst.exists()
-        if backed_up:
-            safe_copy(dst, store / "backup" / rel)
-        state[name][rel] = {"hash": digest(src), "backup": backed_up}
-        write_json(store / "state.json", state)
-        safe_copy(src, dst)
-
-
 def remove(game, name):
     store = game / "_verstak"
     state = read_json(store / "state.json")
@@ -99,31 +74,6 @@ def remove(game, name):
             dst.unlink()
     write_json(store / "state.json", state)
     return skipped
-
-
-def refresh(game, library):
-    """После обновления игры ставит включённые моды заново. Возвращает неудачные."""
-    store = game / "_verstak"
-    state = read_json(store / "state.json")
-    failed = []
-    for name, files in state.items():
-        for rel, info in files.items():
-            src, dst, backup = library / name / rel, game / rel, store / "backup" / rel
-            try:
-                wanted = digest(src)
-                current = digest(dst) if dst.exists() else None
-                if current not in (wanted, info["hash"]):
-                    # Сейчас здесь новый оригинал из обновления: сохраняем его
-                    info["backup"] = current is not None
-                    if current is not None:
-                        safe_copy(dst, backup)
-                info["hash"] = wanted
-                write_json(store / "state.json", state)
-                if current != wanted:
-                    safe_copy(src, dst)
-            except OSError:
-                failed.append(f"{name}: {rel}")
-    return failed
 
 
 PANEL, EDGE = "#141416", "#27272b"
@@ -254,28 +204,6 @@ class App(tk.Tk):
         self.open(self.page)
         # Заново подгоняем размер и скругление под главное окно
         self.show()
-        self.after(300, self.check_update)
-
-    def check_update(self):
-        if not self.valid():
-            return
-        config, now = read_json(CONFIG), tools.signature(self.game)
-        before = config.get("signature")
-        if before == now:
-            return
-        if before and self.installed():
-            if not config.get("reinstall", True):
-                return
-            try:
-                failed = refresh(Path(self.game), LIBRARY)
-            except (OSError, ValueError) as error:
-                failed = [str(error)]
-            tools.log(LOG, f"game updated, reinstall failed: {failed}")
-            if failed:
-                messagebox.showwarning(tr("Внимание"), tr("Не удалось восстановить: {}", "\n".join(failed[:10])))
-                return
-        write_json(CONFIG, {**read_json(CONFIG), "signature": now})
-        self.open(self.page)
 
     def valid(self):
         return bool(self.game) and tools.game_exe(self.game) is not None
@@ -293,7 +221,8 @@ class App(tk.Tk):
             child.destroy()
         self.update_badge()
         pages = {"Главная": self.home, "Установленные": self.overview, "Настройки": self.settings,
-                 "Профиль": self.profile}
+                 "Профиль": self.profile,
+                 "Прицел": lambda: preview.crosshair(self), "Трассеры": lambda: preview.tracers(self)}
         pages.get(page, self.mods)()
 
     def draw_menu(self):
@@ -409,27 +338,20 @@ class App(tk.Tk):
         if saved:
             self.button(tr("Применить профиль"), self.apply_profile, 260)
 
+    def saved(self, key):
+        return read_json(CONFIG).get(key, {})
+
+    def chosen(self):
+        """Выбор в меню. Хранится только в config.json, игра не меняется."""
+        return read_json(CONFIG).get("chosen", [])
+
     def save_profile(self):
-        if not self.valid():
-            return self.open("Главная")
-        write_json(CONFIG, {**read_json(CONFIG), "profile": list(self.installed())})
+        self.save(profile=self.chosen())
         self.open("Профиль")
 
     def apply_profile(self):
-        if not self.valid():
-            return self.open("Главная")
-        game, saved = Path(self.game), read_json(CONFIG).get("profile", [])
-
-        def apply():
-            skipped = sum(remove(game, n) for n in list(self.installed()) if n not in saved)
-            for name in saved:
-                if name not in self.installed():
-                    if not (LIBRARY / name).is_dir():
-                        raise ValueError(tr("Нет папки мода: {}", name))
-                    install(game, LIBRARY / name, name)
-            return skipped
-
-        self.run(apply)
+        self.save(chosen=read_json(CONFIG).get("profile", []))
+        self.open(self.page)
 
     def go(self, page):
         self.first = 0
@@ -476,24 +398,6 @@ class App(tk.Tk):
                     return
 
         self.run(start)
-
-    def pending(self):
-        """Есть ли включённые моды, которые нужно поставить заново."""
-        state = self.installed()
-        if not state:
-            return False
-        if read_json(CONFIG).get("signature") != tools.signature(self.game):
-            return True
-        return any(not (Path(self.game) / rel).exists() for files in state.values() for rel in files)
-
-    def apply_pending(self):
-        def apply():
-            failed = refresh(Path(self.game), LIBRARY)
-            if failed:
-                raise ValueError(tr("Не удалось восстановить: {}", "\n".join(failed[:10])))
-            self.save(signature=tools.signature(self.game))
-
-        self.run(apply)
 
     def link(self, canvas, x, y, label, command, size=11, color=MUTE, anchor="center"):
         tag = f"h{x}_{y}"
@@ -546,15 +450,13 @@ class App(tk.Tk):
             self.chip(stage, 244, 290, 190, tr("Найти через Steam"), self.find_steam, bg=None)
 
         used = sorted({n.split("/")[0] for n in state})
-        pending = ready and self.pending()
         interface = [n for n in state if n.startswith("Интерфейс/")]
         columns = (
             ("Игра", tr("Готова" if ready else "Не выбрана"),
              tr("сборка {}", tools.game_build(self.game)) if ready else "—", ready),
             ("Моды", tr("В игре: {}", len(state)), ", ".join(tr(n) for n in used) or "—", bool(state)),
-            ("Изменения", tr("Нужно применить" if pending else "Всё применено" if state else "Оригинал"),
-             tr("выбор уже в игре" if state and not pending else "откройте «Установленные»" if pending
-                else "файлы не менялись"), ready and not pending),
+            ("Изменения", tr("Есть старые моды" if state else "Оригинал"),
+             tr("уберите их в «Установленные»" if state else "файлы не менялись"), ready and not state),
             ("Интерфейс", tr("Изменён" if interface else "Как в игре"),
              tr("тема интерфейса игры"), bool(interface)),
         )
@@ -590,7 +492,7 @@ class App(tk.Tk):
 
         write(stage, 222, 622, tr("Профили"), 9)
         self.chip(stage, 288, 606, 300, tr("Сохранить текущий набор как профиль"),
-                  self.save_profile if ready else None, bg=None)
+                  self.save_profile, bg=None)
         if config.get("profile"):
             self.chip(stage, 596, 606, 180, tr("Применить профиль"), self.apply_profile, bg=None)
         self.chip(stage, 892, 606, 86, tr("Все") + "  →", lambda: self.go("Профиль"), bg=None)
@@ -628,17 +530,13 @@ class App(tk.Tk):
         for event in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
             self.bind_all(event, wheel)
 
-        pending = ready and self.pending()
+
         foot = tk.Canvas(self.body, width=760, height=34, bg=BG, highlightthickness=0)
         foot.images = []
         foot.pack(anchor="w", pady=(10, 0))
-        message = ("Нужно применить: игра обновилась или пропали файлы." if pending
-                   else "✓ Всё выбранное уже в игре. Можно запускать Rob Run." if state
-                   else "Моды не установлены.")
-        write(foot, 2, 17, tr(message), 9, GOLD if pending else GREEN if state else MUTE)
-        self.chip(foot, 488, 1, 130, tr("Убрать всё"), self.reset if state else None, "danger", bg=BG)
-        self.chip(foot, 628, 1, 130, "✓  " + tr("Применить"),
-                  self.apply_pending if pending else None, "white" if pending else "line", bg=BG)
+        write(foot, 2, 17, tr("Остались моды от прошлой версии." if state else "Игра не изменена."),
+              9, GOLD if state else GREEN)
+        self.chip(foot, 628, 1, 130, tr("Убрать всё"), self.reset if state else None, "danger", bg=BG)
 
     def remove_many(self, names):
         self.run(lambda: sum(remove(Path(self.game), n) for n in names))
@@ -831,10 +729,6 @@ class App(tk.Tk):
         path = self.game if len(self.game) <= 84 else "…" + self.game[-83:]
         folder.create_text(18, 54, text=path or tr("Не выбрана"), anchor="w", fill=MUTE,
                            font=("Consolas" if path else "Segoe UI", 9))
-        write(folder, 30, 80, tr("После обновления игры"), 10, bold=True)
-        write(folder, 30, 100, tr("Автоматически установить выбранные моды заново"), 8, MUTE)
-        self.toggle(folder, 702, 80, config.get("reinstall", True),
-                    lambda on: self.set_option(reinstall=on))
 
         back = self.panel(self.body, 760, 104, "Вернуть как было")
         back.pack(anchor="w", pady=(8, 0))
@@ -888,8 +782,8 @@ class App(tk.Tk):
             messagebox.showerror(tr("Не получилось"), str(error))
 
     def mods(self):
-        state = self.installed()
-        found = set(state)
+        state = self.chosen()
+        found = set()
         for folder in (p for p in LIBRARY.iterdir() if p.is_dir()):
             if folder.name in CATEGORIES:
                 found |= {f"{folder.name}/{m.name}" for m in folder.iterdir() if m.is_dir()}
@@ -899,6 +793,7 @@ class App(tk.Tk):
         names = sorted(n for n in found
                        if self.page == "Все моды" or (self.page == "Установленные" and n in state) or n.startswith(self.page + "/"))
         text(self.body, tr(self.page), 18, bold=True)
+        text(self.body, tr("Только меню: в игре ничего не меняется."), 9, MUTE)
         self.first = self.first if self.first < len(names) else 0
         if not names:
             text(self.body, tr("Здесь пока пусто. Добавьте папку с модом."), color=MUTE)
@@ -922,7 +817,7 @@ class App(tk.Tk):
             card.pack(pady=3, anchor="w")
         if len(names) > 5:
             self.button(tr("Ещё моды"), self.more, 140)
-        if state:
+        if self.installed():
             self.button(tr("Вернуть всё"), self.reset, 140)
 
     def more(self):
@@ -939,10 +834,9 @@ class App(tk.Tk):
         self.open(self.page)
 
     def switch(self, name, on):
-        if not self.valid():
-            return self.open("Главная")
-        game = Path(self.game)
-        self.run(lambda: remove(game, name) if on else install(game, LIBRARY / name, name))
+        chosen = [n for n in self.chosen() if n != name]
+        self.save(chosen=chosen if on else chosen + [name])
+        self.open(self.page)
 
     def reset(self):
         self.run(lambda: sum(remove(Path(self.game), n) for n in list(self.installed())))
