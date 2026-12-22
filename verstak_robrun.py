@@ -199,7 +199,14 @@ class App(tk.Tk):
         box = tk.Frame(self, bg=BG, width=360, height=180)
         box.pack_propagate(False)
         box.pack()
-        text(box, "Верстак", 24, LIGHT, True, pady=(48, 14))
+        logo = tk.Canvas(box, width=64, height=60, bg=BG, highlightthickness=0)
+        logo.pack(pady=(16, 0))
+        for r, color, width in ((27, GOLD, 6), (13, INK, 5)):
+            h = r * .866
+            logo.create_polygon(32 - r, 30, 32 - r / 2, 30 - h, 32 + r / 2, 30 - h, 32 + r, 30,
+                                32 + r / 2, 30 + h, 32 - r / 2, 30 + h,
+                                outline=color, fill="", width=width)
+        text(box, "Верстак", 24, LIGHT, True, pady=(4, 10))
         line = tk.Canvas(box, width=200, height=8, bg=BG, highlightthickness=0)
         line.pack()
 
