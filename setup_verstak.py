@@ -5,6 +5,8 @@ from tkinter import filedialog, messagebox
 
 BG, INK, MUTE, ACC = "#0d0915", "#ececee", "#8e8e93", "#3b2a66"
 FIELD, LIGHT = "#1f1430", "#a98bff"
+EDGE, HOVER = "#33224f", "#4d3785"
+W = 460  # ширина содержимого окна
 PAYLOAD = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "Verstak.exe"
 # Прямая ссылка https на Verstak.exe. Если пусто, программа берётся из самого установщика.
 DOWNLOAD_URL = ""
@@ -107,68 +109,84 @@ class Setup(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Установка «Верстака»")
-        self.configure(bg=BG, padx=36, pady=28)
+        self.configure(bg=BG, padx=28, pady=22)
         self.resizable(False, False)
         self.after(10, self.round_window)
         self.path = tk.StringVar(value=str(Path(os.environ["LOCALAPPDATA"]) / "Programs" / "Verstak"))
         self.link, self.start = tk.BooleanVar(value=True), tk.BooleanVar(value=True)
-        head = tk.Frame(self, width=600, height=34, bg=BG)
-        head.pack_propagate(False)
-        head.pack()
-        close = rounded(head, "✕", 34, 34, FIELD, INK, self.destroy)
-        close.pack(side="right")
-        head.bind("<ButtonPress-1>", self.grab_window)
-        head.bind("<B1-Motion>", self.drag_window)
-        self.label("Верстак", 22, LIGHT, "bold")
-        self.label("Меню оформления, игру не меняет · версия 2.4", 10, MUTE)
-        self.label("Папка установки", 11, INK, "bold")
-        row = tk.Frame(self, bg=BG)
-        row.pack(fill="x")
-        field = tk.Canvas(row, width=496, height=24, bg=BG, highlightthickness=0)
-        field.image = pill(496, 24, FIELD, radius=9)
-        field.create_image(0, 0, image=field.image, anchor="nw")
-        entry = tk.Entry(field, textvariable=self.path, relief="flat", bd=0, highlightthickness=0,
-                         bg=FIELD, fg=INK, insertbackground=INK, font=("Segoe UI", 10))
-        field.create_window(10, 12, window=entry, anchor="w", width=476)
-        field.pack(side="left")
-        change = rounded(row, "Изменить", 92, 24, ACC, "#ffffff", self.choose)
-        lit = pill(92, 24, "#4d3785")
-        change.bind("<Enter>", lambda e, b=change, i=lit: b.config(image=i))
-        change.bind("<Leave>", lambda e, b=change: b.config(image=b.image))
-        change.config(font=("Segoe UI", 9, "bold"))
-        change.pack(side="left", padx=(8, 0))
-        self.toggle("Ярлык на рабочем столе", "И в меню «Пуск»", self.link)
-        self.toggle("Запустить после установки", "", self.start)
-        self.bar = tk.Canvas(self, width=600, height=30, bg=BG, highlightthickness=0)
-        self.bar.image = pill(600, 30, FIELD, radius=10)
-        self.bar.create_image(0, 0, image=self.bar.image, anchor="nw")
-        self.bar.create_text(12, 12, text="Готов к установке", anchor="w", fill=INK,
-                             font=("Segoe UI", 10, "bold"), tags="status")
-        self.bar.create_text(588, 12, text="0%", anchor="e", fill=INK,
-                             font=("Segoe UI", 10, "bold"), tags="percent")
-        self.bar.pack(pady=4)
-        self.button = rounded(self, "Установить", 260, 40, ACC, "#ffffff", self.install)
-        self.button.pack(pady=(2, 0))
-        hover = pill(260, 40, "#4d3785")
+        self.header()
+        self.folder_field()
+        self.options()
+        self.bar = tk.Canvas(self, width=W, height=28, bg=BG, highlightthickness=0)
+        self.bar.create_text(2, 9, text="Готов к установке", anchor="w", fill=MUTE,
+                             font=("Segoe UI", 9), tags="status")
+        self.bar.create_text(W - 2, 9, text="0%", anchor="e", fill=LIGHT,
+                             font=("Segoe UI", 9, "bold"), tags="percent")
+        self.bar.create_line(3, 22, W - 3, 22, width=4, capstyle="round", fill=FIELD)
+        self.bar.pack(pady=(14, 10))
+        self.button = rounded(self, "Установить", W, 42, ACC, "#ffffff", self.install)
+        self.button.config(padx=0, pady=0)  # иначе кнопка шире остальных блоков
+        self.button.pack()
+        hover = pill(W, 42, HOVER)
         self.button.bind("<Enter>", lambda e: self.button.config(image=hover))
         self.button.bind("<Leave>", lambda e: self.button.config(image=self.button.image))
 
-    def toggle(self, title, note, var):
-        row = tk.Frame(self, bg=BG)
-        row.pack(fill="x", pady=6)
-        texts = tk.Frame(row, bg=BG)
-        texts.pack(side="left")
-        tk.Label(texts, text=title, bg=BG, fg=INK, font=("Segoe UI", 11, "bold")).pack(anchor="w")
-        if note:
-            tk.Label(texts, text=note, bg=BG, fg=MUTE, font=("Segoe UI", 9)).pack(anchor="w")
+    def header(self):
+        """Значок, название и крестик. За шапку окно можно перетаскивать."""
+        head = tk.Canvas(self, width=W, height=48, bg=BG, highlightthickness=0)
+        head.pack()
+        for r, color, width in ((21, LIGHT, 4), (10, INK, 3)):
+            h = r * .866
+            head.create_polygon(24 - r, 24, 24 - r / 2, 24 - h, 24 + r / 2, 24 - h, 24 + r, 24,
+                                24 + r / 2, 24 + h, 24 - r / 2, 24 + h,
+                                outline=color, fill="", width=width)
+        head.create_text(58, 14, text="Верстак", anchor="w", fill=INK, font=("Segoe UI", 17, "bold"))
+        head.create_text(60, 37, text="Меню оформления · версия 2.4", anchor="w", fill=MUTE,
+                         font=("Segoe UI", 9))
+        close = rounded(head, "✕", 30, 30, FIELD, INK, self.destroy)
+        head.create_window(W, 0, window=close, anchor="ne")
+        head.bind("<ButtonPress-1>", self.grab_window)
+        head.bind("<B1-Motion>", self.drag_window)
+
+    def folder_field(self):
+        tk.Label(self, text="ПАПКА УСТАНОВКИ", bg=BG, fg=MUTE,
+                 font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(18, 4))
+        field = tk.Canvas(self, width=W, height=36, bg=BG, highlightthickness=0)
+        field.image = pill(W, 36, FIELD, radius=12, edge=EDGE)
+        field.create_image(0, 0, image=field.image, anchor="nw")
+        entry = tk.Entry(field, textvariable=self.path, relief="flat", bd=0, highlightthickness=0,
+                         bg=FIELD, fg=INK, insertbackground=INK, font=("Segoe UI", 10))
+        field.create_window(14, 18, window=entry, anchor="w", width=W - 120)
+        normal, lit = pill(88, 26, ACC, bg=FIELD), pill(88, 26, HOVER, bg=FIELD)
+        change = tk.Button(field, text="Изменить", image=normal, compound="center", fg="#ffffff",
+                           activeforeground="#ffffff", bg=FIELD, activebackground=FIELD, bd=0,
+                           relief="flat", cursor="hand2", highlightthickness=0,
+                           font=("Segoe UI", 9, "bold"), padx=0, pady=0, command=self.choose)
+        change.bind("<Enter>", lambda e: change.config(image=lit))
+        change.bind("<Leave>", lambda e: change.config(image=normal))
+        field.create_window(W - 6, 18, window=change, anchor="e")
+        field.pack()
+
+    def options(self):
+        """Два переключателя в одной карточке."""
+        box = tk.Canvas(self, width=W, height=96, bg=BG, highlightthickness=0)
+        box.image = pill(W, 96, FIELD, radius=14, edge=EDGE)
+        box.create_image(0, 0, image=box.image, anchor="nw")
+        box.create_line(16, 48, W - 16, 48, fill=EDGE)
+        self.toggle(box, 24, "Ярлык на рабочем столе и в меню «Пуск»", self.link)
+        self.toggle(box, 72, "Запустить после установки", self.start)
+        box.pack(pady=(12, 0))
+
+    def toggle(self, box, y, title, var):
+        box.create_text(16, y, text=title, anchor="w", fill=INK, font=("Segoe UI", 10))
         frames = []
         for i in range(13):
             t = i / 12
             t = t * t * (3 - 2 * t)  # мягкий разгон и торможение
-            frames.append(pill(52, 28, mix("#2f1e4a", LIGHT, t), 14 + 24 * t))
+            frames.append(pill(44, 24, mix("#3a2a5c", LIGHT, t), 12 + 20 * t, bg=FIELD))
         pos = 12 if var.get() else 0
-        switch = tk.Button(row, image=frames[pos], bg=BG, activebackground=BG,
-                           bd=0, relief="flat", cursor="hand2")
+        switch = tk.Button(box, image=frames[pos], bg=FIELD, activebackground=FIELD,
+                           bd=0, relief="flat", cursor="hand2", highlightthickness=0)
         switch.frames = frames
         job = None
 
@@ -187,7 +205,7 @@ class Setup(tk.Tk):
                 slide()
 
         switch.config(command=flip)
-        switch.pack(side="right")
+        box.create_window(W - 14, y, window=switch, anchor="e")
 
     def round_window(self):
         """Убирает системную рамку и скругляет углы окна."""
@@ -221,9 +239,6 @@ class Setup(tk.Tk):
     def drag_window(self, event):
         self.geometry(f"+{event.x_root - self.offset[0]}+{event.y_root - self.offset[1]}")
 
-    def label(self, text, size, color, weight="normal"):
-        tk.Label(self, text=text, bg=BG, fg=color, font=("Segoe UI", size, weight)).pack(anchor="w", pady=2)
-
     def choose(self):
         folder = filedialog.askdirectory()
         if folder:
@@ -233,8 +248,9 @@ class Setup(tk.Tk):
         self.bar.itemconfig("status", text="Готово" if value == 100 else status)
         self.bar.itemconfig("percent", text=f"{value}%")
         self.bar.delete("fill")
-        self.bar.create_line(12, 25, 12 + 576 * value / 100, 25, width=3,
-                             capstyle="round", fill=LIGHT, tags="fill")
+        if value:
+            self.bar.create_line(3, 22, 3 + (W - 6) * value / 100, 22, width=4,
+                                 capstyle="round", fill=LIGHT, tags="fill")
         self.update_idletasks()
 
     def get_app(self, exe):
