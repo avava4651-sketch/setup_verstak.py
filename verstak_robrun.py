@@ -31,7 +31,8 @@ ASSETS = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
 DELAY = 1000 // 60  # один кадр фона, мс
 KEY_FORMAT = re.compile(r"VRS(-[A-Z0-9]{5}){4}")
 # Впишите свои ссылки: пока строка пустая, кнопка сообщает, что ссылка не задана
-BUY_URL = TELEGRAM_URL = SITE_URL = ""
+BUY_URL = SITE_URL = ""
+TELEGRAM_URL = "https://t.me/verstakkeys_bot"  # бесплатная версия
 GREEN = "#7ed9a0"
 
 
