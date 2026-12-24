@@ -13,8 +13,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install pyinstaller
-      - run: python -m PyInstaller --noconfirm --onefile --windowed --icon verstak.ico --name Verstak --add-data "bg;bg" verstak_robrun.py
+      - run: python -m pip install pyinstaller pillow opencv-python-headless
+      - run: python -m PyInstaller --noconfirm --onefile --windowed --icon verstak.ico --name Verstak --add-data "bg.mp4;." verstak_robrun.py
       - run: python -m PyInstaller --noconfirm --onefile --windowed --icon verstak.ico --name VerstakSetup --add-data "dist/Verstak.exe;." setup_verstak.py
       - run: gh release create "build-${{ github.run_number }}" dist/VerstakSetup.exe --title "Verstak build ${{ github.run_number }}" --notes "Download VerstakSetup.exe"
         env:
