@@ -123,30 +123,30 @@ class Setup(tk.Tk):
         self.label("Меню оформления, игру не меняет · версия 2.4", 10, MUTE)
         self.label("Папка установки", 11, INK, "bold")
         row = tk.Frame(self, bg=BG)
-        row.pack(fill="x", pady=4)
-        field = tk.Canvas(row, width=496, height=34, bg=BG, highlightthickness=0)
-        field.image = pill(496, 34, FIELD, radius=12)
+        row.pack(fill="x")
+        field = tk.Canvas(row, width=496, height=24, bg=BG, highlightthickness=0)
+        field.image = pill(496, 24, FIELD, radius=9)
         field.create_image(0, 0, image=field.image, anchor="nw")
         entry = tk.Entry(field, textvariable=self.path, relief="flat", bd=0, highlightthickness=0,
                          bg=FIELD, fg=INK, insertbackground=INK, font=("Segoe UI", 10))
-        field.create_window(14, 17, window=entry, anchor="w", width=468)
+        field.create_window(10, 12, window=entry, anchor="w", width=476)
         field.pack(side="left")
-        change = rounded(row, "Изменить", 92, 30, ACC, "#ffffff", self.choose)
-        lit = pill(92, 30, "#4d3785")
+        change = rounded(row, "Изменить", 92, 24, ACC, "#ffffff", self.choose)
+        lit = pill(92, 24, "#4d3785")
         change.bind("<Enter>", lambda e, b=change, i=lit: b.config(image=i))
         change.bind("<Leave>", lambda e, b=change: b.config(image=b.image))
         change.config(font=("Segoe UI", 9, "bold"))
         change.pack(side="left", padx=(8, 0))
         self.toggle("Ярлык на рабочем столе", "И в меню «Пуск»", self.link)
         self.toggle("Запустить после установки", "", self.start)
-        self.bar = tk.Canvas(self, width=600, height=42, bg=BG, highlightthickness=0)
-        self.bar.image = pill(600, 42, FIELD, radius=14)
+        self.bar = tk.Canvas(self, width=600, height=30, bg=BG, highlightthickness=0)
+        self.bar.image = pill(600, 30, FIELD, radius=10)
         self.bar.create_image(0, 0, image=self.bar.image, anchor="nw")
-        self.bar.create_text(18, 18, text="Готов к установке", anchor="w", fill=INK,
+        self.bar.create_text(12, 12, text="Готов к установке", anchor="w", fill=INK,
                              font=("Segoe UI", 10, "bold"), tags="status")
-        self.bar.create_text(582, 18, text="0%", anchor="e", fill=INK,
+        self.bar.create_text(588, 12, text="0%", anchor="e", fill=INK,
                              font=("Segoe UI", 10, "bold"), tags="percent")
-        self.bar.pack(pady=12)
+        self.bar.pack(pady=4)
         self.button = rounded(self, "Установить", 260, 40, ACC, "#ffffff", self.install)
         self.button.pack(pady=(2, 0))
         hover = pill(260, 40, "#4d3785")
@@ -233,7 +233,7 @@ class Setup(tk.Tk):
         self.bar.itemconfig("status", text="Готово" if value == 100 else status)
         self.bar.itemconfig("percent", text=f"{value}%")
         self.bar.delete("fill")
-        self.bar.create_line(20, 33, 20 + 560 * value / 100, 33, width=4,
+        self.bar.create_line(12, 25, 12 + 576 * value / 100, 25, width=3,
                              capstyle="round", fill=LIGHT, tags="fill")
         self.update_idletasks()
 
