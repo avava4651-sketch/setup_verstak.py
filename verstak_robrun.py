@@ -19,6 +19,7 @@ import preview
 import tools
 from layer import Layer
 from tools import tr
+from video import Video
 from setup_verstak import ACC, BG, FIELD, INK, LIGHT, MUTE, Setup, mix, pill, rounded
 
 APP = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
@@ -27,8 +28,7 @@ CONFIG = APP / "config.json"
 LOG = APP / "verstak.log"
 VERSION = "2.4"
 ASSETS = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
-FPS = 60
-DELAY = 1000 // FPS  # пауза между кадрами фона, мс
+DELAY = 1000 // 60  # один кадр фона, мс
 KEY_FORMAT = re.compile(r"VRS(-[A-Z0-9]{5}){4}")
 # Впишите свои ссылки: пока строка пустая, кнопка сообщает, что ссылка не задана
 BUY_URL = TELEGRAM_URL = SITE_URL = ""
@@ -123,7 +123,8 @@ def frame(canvas, x, y, w, h, r=14, color=EDGE, tags=()):
     points = (x + r, y, x + r, y, x + w - r, y, x + w - r, y, x + w, y, x + w, y + r, x + w, y + r,
               x + w, y + h - r, x + w, y + h - r, x + w, y + h, x + w - r, y + h, x + w - r, y + h,
               x + r, y + h, x + r, y + h, x, y + h, x, y + h - r, x, y + h - r, x, y + r, x, y + r, x, y)
-    canvas.create_polygon(*points, smooth=True, fill="", outline=color, width=1, tags=tags)
+    canvas.create_polygon(*points, smooth=True, fill="", outline=color, width=1, tags=tags,
+                          state="disabled")  # иначе рамка перехватывает клики по тому, что внутри
 
 
 def fade_in(window, step=0):
@@ -158,7 +159,7 @@ class App(tk.Tk):
             (LIBRARY / folder).mkdir(parents=True, exist_ok=True)
         self.game = read_json(CONFIG).get("game", "")
         self.page, self.first = "Главная", 0
-        self.frames, self.stage = [], None
+        self.video, self.stage = None, None
         self.splash()
 
     def splash(self):
@@ -397,25 +398,32 @@ class App(tk.Tk):
         name = config.get("name") or os.environ.get("USERNAME") or tr("Игрок")
         self.badge.config(text=f"{name[:24]} · {tr('ключ сохранён' if config.get('key') else 'без ключа')}")
 
-    def load_frames(self):
-        if not self.frames:
-            self.paths = sorted((ASSETS / "bg").glob("*.gif"))
-            self.frames = [tk.PhotoImage(file=str(path)) for path in self.paths[:1]]
-        return self.frames
+    def destroy(self):
+        if self.video:
+            self.video.close()
+        super().destroy()
 
-    def play_gif(self, canvas, item):
-        """60 кадров в секунду. Номер кадра берётся по часам: на слабом ПК кадры
-        пропускаются, но движение не замедляется."""
-        if not canvas.winfo_exists():
-            return
-        start = time.monotonic()
-        if self.animate and self.state() != "iconic":
-            if len(self.frames) < len(self.paths):  # догружаем по кадру, чтобы окно не зависало
-                self.frames.append(tk.PhotoImage(file=str(self.paths[len(self.frames)])))
-            canvas.itemconfig(item, image=self.frames[int(start * FPS) % len(self.frames)])
-        if self.animate:
-            spent = int((time.monotonic() - start) * 1000)
-            canvas.after(max(1, DELAY - spent), self.play_gif, canvas, item)
+    def load_video(self):
+        """Открывает видео фона один раз на всю программу."""
+        if self.video is None:
+            try:
+                self.video = Video(ASSETS / "bg.mp4")
+            except OSError:
+                self.video = False  # без фона программа работает как обычно
+            else:
+                self.play_video()
+        return self.video
+
+    def play_video(self):
+        start = time.perf_counter()
+        if self.animate and self.stage and self.state() != "iconic":
+            self.video.running.set()
+            self.video.show()
+        else:
+            self.video.running.clear()
+        spent = int((time.perf_counter() - start) * 1000)
+        # опрашиваем чаще, чем идут кадры, чтобы не пропускать их из-за неточности таймера
+        self.after(max(1, DELAY // 2 - spent), self.play_video)
 
     def launch(self):
         def start():
@@ -450,10 +458,8 @@ class App(tk.Tk):
         self.stage = self.side = stage
         self.draw_menu()
         stage.move("all", 10, 48)
-        if self.load_frames():
-            back = stage.create_image(0, 0, image=self.frames[0], anchor="nw")
-            stage.tag_lower(back)
-            self.play_gif(stage, back)
+        if self.load_video():
+            stage.tag_lower(stage.create_image(0, 0, image=self.video.image, anchor="nw"))
 
         frame(stage, 8, 46, 194, 560)
         write(stage, 14, 24, "Верстак", 14, LIGHT, True)
@@ -467,7 +473,7 @@ class App(tk.Tk):
         return stage
 
     def home(self):
-        """Главная: гифка на всё окно, меню и кнопки поверх неё."""
+        """Главная: видео на всё окно, меню и кнопки поверх неё."""
         state, ready, config = self.installed(), self.valid(), read_json(CONFIG)
         stage = self.backdrop()
         frame(stage, 220, 392, 760, 82)
