@@ -314,7 +314,7 @@ class App(tk.Tk):
             widget.bind("<B1-Motion>", lambda e: Setup.drag_window(self, e))
         self.side = tk.Canvas(root, width=190, height=532, bg=BG, highlightthickness=0)
         self.side.pack(side="left", anchor="n", padx=(10, 0))
-        self.side_main, self.root_frame = self.side, root
+        self.root_frame = root
         self.side.active = pill(186, 27, FIELD, radius=9)
         self.open(self.page)
         # Заново подгоняем размер и скругление под главное окно
@@ -329,10 +329,7 @@ class App(tk.Tk):
 
     def open(self, page):
         self.page = page
-        if self.stage:
-            self.stage.destroy()
-            self.stage, self.side = None, self.side_main
-        self.draw_menu()
+        old, self.stage = self.stage, None
         self.update_badge()
         pages = {"Главная": self.home, "Установленные": self.overview, "Настройки": self.settings,
                  "Профиль": self.profile,
@@ -341,6 +338,8 @@ class App(tk.Tk):
             self.backdrop()
             self.top = 56
         pages.get(page, self.mods)()
+        if old:
+            old.destroy()
 
     def draw_menu(self):
         side, y = self.side, 4
@@ -364,6 +363,9 @@ class App(tk.Tk):
             clear = side is self.stage
             side.glow = [pill(186, 27, mix(BG, GOLD_BG, i / 8), radius=9, bg=None if clear else BG)
                          for i in range(9)]
+        if not hasattr(side, "hit"):
+            side.hit = tk.PhotoImage(width=186, height=27)
+        side.create_image(0, y, image=side.hit, anchor="nw", tags=tag)
         back = side.create_image(0, y, image=side.glow[8 if active else 0], anchor="nw", tags=tag)
         bar = side.create_line(4, y + 7, 4, y + 20, width=3, capstyle="round",
                                fill=GOLD if active else BG, tags=tag)
@@ -404,7 +406,7 @@ class App(tk.Tk):
         paint(level)
         side.tag_bind(tag, "<Enter>", lambda e: hover(True))
         side.tag_bind(tag, "<Leave>", lambda e: hover(False))
-        side.tag_bind(tag, "<Button-1>", lambda e: self.go(name))
+        side.tag_bind(tag, "<Button-1>", lambda e: name != self.page and self.go(name))
 
     def quick_button(self, x, name):
         side, tag, active = self.side, f"q{x}", name == self.page
@@ -883,6 +885,8 @@ class App(tk.Tk):
         app.create_image(15, 66, image=app.images[-2], anchor="nw")
         for i, (value, label) in enumerate((("auto", "Windows"), ("ru", "Русский"), ("en", "English"))):
             x, tag = 18 + i * 92, f"lang_{value}"
+            app.images.append(tk.PhotoImage(width=90, height=28))
+            app.create_image(x, 69, image=app.images[-1], anchor="nw", tags=tag)
             if value == chosen:
                 app.create_image(x, 69, image=app.images[-1], anchor="nw", tags=tag)
             app.create_text(x + 45, 83, text=label, fill=INK if value == chosen else MUTE,
@@ -966,6 +970,7 @@ class App(tk.Tk):
         self.line_of_text(tr(self.page), 18, bold=True)
         self.line_of_text(tr("Только меню: в игре ничего не меняется."), 9, MUTE)
         if not names:
+            self.search_field(lambda: None)  # поле видно и в пустом разделе
             self.line_of_text(tr("Здесь пока пусто. Добавьте папку с модом."), 11, MUTE)
             self.button(tr("Открыть папку модов"), lambda: os.startfile(here), 220)
             self.button(tr("Обновить список"), lambda: self.open(self.page), 220)
