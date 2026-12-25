@@ -3,6 +3,7 @@
 Моды лежат в папке "mods_library" рядом с программой:
 mods_library/Название мода/...файлы так же, как в папке игры...
 """
+import functools
 import hashlib
 import json
 import os
@@ -10,10 +11,14 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import tkinter as tk
+import urllib.request
 from pathlib import Path
 from tkinter import filedialog, messagebox
+
+from PIL import Image, ImageOps, ImageTk
 
 import preview
 import tools
@@ -22,6 +27,11 @@ from tools import tr
 from ui import font, icon
 from video import Video
 from setup_verstak import ACC, BG, FIELD, INK, LIGHT, MUTE, Setup, mix, pill, rounded
+
+try:
+    from build_info import BUILD  # номер сборки записывает GitHub Actions
+except ImportError:
+    BUILD = 0  # запуск из исходников: обновления не проверяются
 
 APP = Path(sys.executable if getattr(sys, "frozen", False) else __file__).resolve().parent
 LIBRARY = APP / "mods_library"
@@ -35,6 +45,22 @@ KEY_FORMAT = re.compile(r"VRS(-[A-Z0-9]{5}){4}")
 SITE_URL = ""
 TELEGRAM_URL = BUY_URL = "https://t.me/verstakkeys_bot"  # бесплатная версия и покупка ключа
 GREEN = "#7ed9a0"
+MAX_PROFILES = 8  # столько помещается в окне
+SUPPORT_URL = TELEGRAM_URL  # впишите сюда свой чат поддержки
+REPO = "avava4651-sketch/setup_verstak.py"
+RELEASE_URL = f"https://github.com/{REPO}/releases/latest"
+
+
+def latest_build():
+    """Номер свежего релиза на GitHub; 0, если узнать не удалось."""
+    try:
+        url = f"https://api.github.com/repos/{REPO}/releases/latest"
+        with urllib.request.urlopen(url, timeout=10) as answer:
+            tag = json.load(answer).get("tag_name", "")
+    except (OSError, ValueError):
+        return 0
+    found = re.fullmatch(r"build-(\d+)", tag)
+    return int(found.group(1)) if found else 0
 
 
 def read_json(path):
@@ -91,6 +117,34 @@ MENU = [("home", "Главная"), ("grid", "Все моды"), ("", "Оруж�
         ("pen", "Тату"), ("car", "Транспорт"), ("gauge", "Оптимизация")]
 CATEGORIES = [name for icon, name in MENU[3:] if icon]
 CARDS = {}
+
+
+def mod_info(folder):
+    """Первая строка info.txt из папки мода."""
+    try:
+        with open(folder / "info.txt", encoding="utf-8-sig", errors="replace") as f:
+            line = f.readline(200).strip()
+    except OSError:
+        return ""
+    return line if len(line) <= 62 else line[:61] + "…"
+
+
+@functools.lru_cache(maxsize=64)
+def thumbnail(path, changed):
+    """Миниатюра 72x44; changed сбрасывает кэш, когда файл заменили."""
+    try:
+        with Image.open(path) as image:
+            return ImageTk.PhotoImage(ImageOps.fit(image.convert("RGB"), (72, 44), Image.LANCZOS))
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None
+
+
+def mod_picture(folder):
+    path = folder / "preview.png"
+    try:
+        return thumbnail(path, path.stat().st_mtime_ns)
+    except OSError:
+        return None
 
 
 def card(parent, w, h, radius=16):
@@ -160,9 +214,51 @@ class App(tk.Tk):
         for folder in CATEGORIES:
             (LIBRARY / folder).mkdir(parents=True, exist_ok=True)
         self.game = read_json(CONFIG).get("game", "")
-        self.page, self.first = "Главная", 0
+        self.page, self.first, self.query = "Главная", 0, ""
+        self.only = False  # фильтр «только выбранные»
+        self.search = None
+        self.bind("<Control-KeyPress>", self.find_key)
+        self.bind("<Escape>", lambda e: self.page != "Главная" and self.go("Главная"))
         self.video, self.stage = None, None
+        self.new_build = 0
         self.splash()
+        if BUILD:
+            self.check_update()
+
+    def check_update(self):
+        """Спрашивает GitHub в отдельном потоке, чтобы окно не зависало."""
+        answer = []
+        worker = threading.Thread(target=lambda: answer.append(latest_build()), daemon=True)
+        worker.start()
+
+        def wait():
+            if worker.is_alive():
+                self.after(200, wait)
+            elif answer and answer[0] > BUILD:
+                self.new_build = answer[0]
+                if self.stage:
+                    self.update_notice(self.stage)
+
+        self.after(200, wait)
+
+    def update_notice(self, stage):
+        self.chip(stage, 224, 8, 300, tr("Вышла сборка {} · Скачать", self.new_build),
+                  self.get_update, "white")
+
+    def get_update(self):
+        messagebox.showinfo(tr("Обновление"),
+                            tr("Скачайте VerstakSetup.exe. Перед установкой эта программа закроется."))
+        os.startfile(RELEASE_URL)
+        self.destroy()
+
+    def send_support(self):
+        def send(log):
+            tools.copy_file_to_clipboard(log)
+            messagebox.showinfo(tr("Внимание"),
+                                tr("Лог скопирован. Вставьте его в чат (Ctrl+V) и отправьте."))
+            os.startfile(SUPPORT_URL)
+
+        self.support(send)
 
     def splash(self):
         box = tk.Frame(self, bg=BG, width=360, height=180)
@@ -223,6 +319,7 @@ class App(tk.Tk):
         self.open(self.page)
         # Заново подгоняем размер и скругление под главное окно
         self.show()
+        self.after(100, self.focus_force)
 
     def valid(self):
         return bool(self.game) and tools.game_exe(self.game) is not None
@@ -325,13 +422,59 @@ class App(tk.Tk):
 
         self.animate_hover(tag, back, paint, name, active)
 
+    def profiles(self):
+        """Профили: {название: список модов}. Старый единственный профиль переносится."""
+        config = read_json(CONFIG)
+        if "profiles" in config:
+            return config["profiles"]
+        return {tr("Профиль {}", 1): config["profile"]} if config.get("profile") else {}
+
     def profile(self):
-        saved = read_json(CONFIG).get("profile", [])
-        self.line_of_text(tr("Профиль"), 18, bold=True)
-        self.line_of_text(tr("Модов в сохранённом наборе: {}", len(saved)), 11, MUTE)
-        self.button(tr("Сохранить текущий набор"), self.save_profile, 260)
-        if saved:
-            self.button(tr("Применить профиль"), self.apply_profile, 260)
+        profiles, chosen = self.profiles(), set(self.chosen())
+        self.line_of_text(tr("Профили"), 18, bold=True)
+        self.line_of_text(tr("Профиль с тем же названием будет перезаписан."), 9, MUTE)
+        box = self.block(640, 38, 6)
+        box.images.append(pill(360, 38, FIELD, radius=12, edge=EDGE, bg=None))
+        box.create_image(0, 0, image=box.images[-1], anchor="nw")
+        value = tk.StringVar()
+        entry = tk.Entry(self.stage, textvariable=value, bg=FIELD, fg=INK, insertbackground=INK,
+                         relief="flat", bd=0, highlightthickness=0, font=font(10))
+        entry.value = value
+        box.create_window(16, 19, window=entry, anchor="w", width=328)
+        entry.bind("<Return>", lambda e: self.save_profile(value.get()))
+        self.chip(box, 370, 3, 270, tr("Сохранить текущий набор"),
+                  lambda: self.save_profile(value.get()), "white")
+        if not profiles:
+            self.line_of_text(tr("Введите название, например «Зима», и сохраните набор."), 10, MUTE)
+        for name, mods in list(profiles.items())[:MAX_PROFILES]:
+            row = self.block(640, 44, 3)
+            active = set(mods) == chosen
+            frame(row, 0, 0, 640, 44, 12, GOLD if active else EDGE)
+            write(row, 16, 15, name, 10, bold=True)
+            write(row, 16, 32, tr("Модов: {}", len(mods)), 9, GOLD if active else MUTE)
+            self.chip(row, 428, 6, 112, tr("Применить"), lambda n=name: self.apply_profile(n))
+            self.chip(row, 548, 6, 84, tr("Удалить"), lambda n=name: self.delete_profile(n), "danger")
+
+    def save_profile(self, name):
+        profiles = self.profiles()
+        number = 1
+        while tr("Профиль {}", number) in profiles:
+            number += 1
+        name = name.strip()[:24] or tr("Профиль {}", number)
+        if name not in profiles and len(profiles) >= MAX_PROFILES:
+            messagebox.showinfo(tr("Внимание"), tr("Профилей может быть не больше {}.", MAX_PROFILES))
+            return
+        self.save(profiles={**profiles, name: self.chosen()}, last_profile=name)
+        self.open("Профиль")
+
+    def apply_profile(self, name):
+        self.save(chosen=self.profiles()[name], profiles=self.profiles(), last_profile=name)
+        self.open(self.page)
+
+    def delete_profile(self, name):
+        if messagebox.askyesno(tr("Внимание"), tr("Удалить профиль «{}»?", name)):
+            self.save(profiles={n: m for n, m in self.profiles().items() if n != name})
+            self.open("Профиль")
 
     def saved(self, key):
         return read_json(CONFIG).get(key, {})
@@ -340,20 +483,12 @@ class App(tk.Tk):
         """Выбор в меню. Хранится только в config.json, игра не меняется."""
         return read_json(CONFIG).get("chosen", [])
 
-    def save_profile(self):
-        self.save(profile=self.chosen())
-        self.open("Профиль")
-
-    def apply_profile(self):
-        self.save(chosen=read_json(CONFIG).get("profile", []))
-        self.open(self.page)
-
     def go(self, page):
-        self.first = 0
+        self.first, self.query = 0, ""
         self.open(page)
 
-    def button(self, value, command, width=200):
-        box = self.block(width, 40, 6)
+    def button(self, value, command, width=200, block=None):
+        box = (block or self.block)(width, 40, 6)
         box.images.append(pill(width, 40, ACC, bg=None))
         box.create_image(0, 0, image=box.images[-1], anchor="nw", tags="go")
         box.create_text(width / 2, 20, text=value, fill="#ffffff", font=font(10, True), tags="go")
@@ -450,6 +585,7 @@ class App(tk.Tk):
         stage.place(x=0, y=0)
         # То же меню, что и на других страницах, только поверх фона
         self.stage = self.side = stage
+        stage.focus_set()  # иначе горячие клавиши не доходят
         self.draw_menu()
         stage.move("all", 10, 48)
         if self.load_video():
@@ -463,6 +599,8 @@ class App(tk.Tk):
         stage.bind("<ButtonPress-1>", lambda e: setattr(stage, "drag", e.y < 48)
                    or (e.y < 48 and Setup.grab_window(self, e)))
         stage.bind("<B1-Motion>", lambda e: getattr(stage, "drag", False) and Setup.drag_window(self, e))
+        if self.new_build:
+            self.update_notice(stage)
 
         return stage
 
@@ -529,9 +667,11 @@ class App(tk.Tk):
 
         write(stage, 222, 622, tr("Профили"), 9)
         self.chip(stage, 288, 606, 300, tr("Сохранить текущий набор как профиль"),
-                  self.save_profile, bg=None)
-        if config.get("profile"):
-            self.chip(stage, 596, 606, 180, tr("Применить профиль"), self.apply_profile, bg=None)
+                  lambda: self.go("Профиль"), bg=None)
+        last = config.get("last_profile")
+        if last in self.profiles():
+            self.chip(stage, 596, 606, 280, tr("Применить: {}", last),
+                      lambda: self.apply_profile(last), bg=None)
         self.chip(stage, 892, 606, 86, tr("Все") + "  →", lambda: self.go("Профиль"), bg=None)
 
     def overview(self):
@@ -777,8 +917,10 @@ class App(tk.Tk):
                   lambda: self.support(tools.copy_file_to_clipboard), "white")
         self.chip(support, 186, 62, 180, tr("Показать в папке"),
                   lambda: self.support(tools.show_in_folder))
+        self.chip(support, 374, 62, 210, tr("Отправить в поддержку"), self.send_support, "white")
 
-        self.line_of_text(f"ВЕРСТАК   v{VERSION}     /     ROB RUN   {tools.game_build(self.game)}", 8, MUTE)
+        self.line_of_text(f"ВЕРСТАК v{VERSION}  /  ROB RUN {tools.game_build(self.game)}  /  "
+                          + tr("Горячие клавиши: Ctrl+F — поиск, Esc — на главную"), 9, MUTE)
 
     def find_steam(self):
         path = tools.find_steam_game()
@@ -823,29 +965,128 @@ class App(tk.Tk):
         names = sorted(n for n in found if self.page == "Все моды" or n.startswith(self.page + "/"))
         self.line_of_text(tr(self.page), 18, bold=True)
         self.line_of_text(tr("Только меню: в игре ничего не меняется."), 9, MUTE)
-        self.first = self.first if self.first < len(names) else 0
         if not names:
             self.line_of_text(tr("Здесь пока пусто. Добавьте папку с модом."), 11, MUTE)
             self.button(tr("Открыть папку модов"), lambda: os.startfile(here), 220)
             self.button(tr("Обновить список"), lambda: self.open(self.page), 220)
-        for name in names[self.first:self.first + 5 - (len(names) > 5)]:
-            card = self.block(540, 50, 3)
-            on = name in state
-            frame(card, 0, 0, 540, 50, color=GOLD if on else EDGE)
-            hit_tag = f"row{card.prefix}"
-            card.images.append(tk.PhotoImage(width=460, height=50))
-            card.create_image(0, 0, image=card.images[-1], anchor="nw", tags=hit_tag)
-            card.create_text(18, 25, text=name.split("/")[-1][:44], anchor="w", fill=INK,
-                             font=font(11, True), tags=hit_tag)
-            card.tag_bind(hit_tag, "<Button-1>", lambda e, n=name, o=on: self.switch(n, o))
-            card.tag_bind(hit_tag, "<Enter>", lambda e, c=card: c.config(cursor="hand2"))
-            card.tag_bind(hit_tag, "<Leave>", lambda e, c=card: c.config(cursor=""))
-            self.toggle(card, 474, 14, on, lambda value, n=name, o=on: self.switch(n, o))
-        if len(names) > 5:
-            self.line_of_text(f"{self.first + 1}–{min(self.first + 4, len(names))} / {len(names)}", 9, MUTE)
-            self.button(tr("Ещё моды"), self.more, 140)
-        if self.installed():
-            self.button(tr("Вернуть всё"), self.reset, 140)
+            if self.installed():
+                self.button(tr("Вернуть всё"), self.reset, 140)
+            return
+        favorites = set(read_json(CONFIG).get("favorites", []))
+        names.sort(key=lambda n: n not in favorites)
+        layers = []
+
+        def block(*size):
+            layers.append(self.block(*size))
+            return layers[-1]
+
+        def button(*args):
+            self.button(*args, block=block)
+
+        def show():
+            for layer in layers:
+                layer.delete("all")
+            layers.clear()
+            self.top = list_top
+            query = self.query.strip().casefold()
+            shown = [n for n in names if query in n.split("/")[-1].casefold() and (not self.only or n in state)]
+            self.first = self.first if self.first < len(shown) else 0
+            if not shown:
+                write(block(540, 24, 6), 0, 12, tr("Ничего не найдено."), 11, MUTE)
+            for name in shown[self.first:self.first + 5 - (len(shown) > 5)]:
+                self.mod_card(block(640, 60, 3), name, name in state, name in favorites)
+            if len(shown) > 5:
+                write(block(540, 16, 2), 0, 8, f"{self.first + 1}–{min(self.first + 4, len(shown))} / {len(shown)}", 9, MUTE)
+                button(tr("Ещё моды"), self.more, 140)
+            if self.installed():
+                button(tr("Вернуть всё"), self.reset, 140)
+
+        self.search_field(show)
+        list_top = self.top
+        show()
+
+    def mod_card(self, card, name, on, favorite):
+        folder = LIBRARY / name
+        frame(card, 0, 0, 640, 60, color=GOLD if on else EDGE)
+        hit_tag = f"row{card.prefix}"
+        card.images.append(tk.PhotoImage(width=516, height=60))
+        card.create_image(0, 0, image=card.images[-1], anchor="nw", tags=hit_tag)
+        picture = mod_picture(folder)
+        if picture:
+            card.images.append(picture)
+            card.create_image(8, 8, image=picture, anchor="nw", tags=hit_tag)
+        else:
+            card.images.append(pill(72, 44, FIELD, radius=10, bg=None))
+            card.create_image(8, 8, image=card.images[-1], anchor="nw", tags=hit_tag)
+            glyphs = {title: glyph for glyph, title in MENU if glyph}
+            card.create_image(44, 30, image=icon(glyphs.get(name.split("/")[0], "grid"), MUTE, 20),
+                              tags=hit_tag)
+        about = mod_info(folder)
+        card.create_text(94, 20 if about else 30, text=name.split("/")[-1][:44], anchor="w", fill=INK,
+                         font=font(11, True), tags=hit_tag)
+        if about:
+            card.create_text(94, 42, text=about, anchor="w", fill=MUTE, font=font(9), tags=hit_tag)
+        card.tag_bind(hit_tag, "<Button-1>", lambda e: self.switch(name, on))
+        card.tag_bind(hit_tag, "<Enter>", lambda e: card.config(cursor="hand2"))
+        card.tag_bind(hit_tag, "<Leave>", lambda e: card.config(cursor=""))
+        star = f"star{card.prefix}"
+        card.images.append(tk.PhotoImage(width=36, height=36))
+        card.create_image(540, 30, image=card.images[-1], tags=star)
+        card.create_image(540, 30, image=icon("star", GOLD if favorite else MUTE, 20, favorite), tags=star)
+        card.tag_bind(star, "<Button-1>", lambda e: self.favorite(name))
+        card.tag_bind(star, "<Enter>", lambda e: card.config(cursor="hand2"))
+        card.tag_bind(star, "<Leave>", lambda e: card.config(cursor=""))
+        self.toggle(card, 578, 19, on, lambda value: self.switch(name, on))
+
+    def favorite(self, name):
+        favorites = set(read_json(CONFIG).get("favorites", []))
+        self.save(favorites=sorted(favorites ^ {name}))
+        self.open(self.page)
+
+    def find_key(self, event):
+        # по коду клавиши, чтобы Ctrl+F работал и в русской раскладке
+        if (event.keycode == 70 or event.keysym.lower() == "f") and self.stage:
+            if not (self.search and self.search.winfo_exists()):
+                self.go("Все моды")
+            if self.search and self.search.winfo_exists():
+                self.search.focus_set()
+            return "break"
+
+    def toggle_only(self):
+        self.only, self.first = not self.only, 0
+        self.open(self.page)
+
+    def search_field(self, changed):
+        """Поле поиска: список обновляется по мере ввода, Esc очищает."""
+        box = self.block(540, 38, 4)
+        box.images.append(pill(360, 38, FIELD, radius=12, edge=EDGE, bg=None))
+        box.create_image(0, 0, image=box.images[-1], anchor="nw")
+        box.create_image(20, 19, image=icon("search", MUTE, 16))
+        value = tk.StringVar(value=self.query)
+        entry = tk.Entry(self.stage, textvariable=value, bg=FIELD, fg=INK, insertbackground=INK,
+                         relief="flat", bd=0, highlightthickness=0, font=font(10))
+        box.create_window(38, 19, window=entry, anchor="w", width=306)
+        self.chip(box, 370, 3, 170, tr("Только выбранные"), self.toggle_only,
+                  "white" if self.only else "line")
+        hint = tk.Label(entry, text=tr("Поиск по названию (Ctrl+F)"), bg=FIELD, fg=MUTE, bd=0, padx=0,
+                        font=font(10), cursor="xterm")
+        hint.bind("<Button-1>", lambda e: entry.focus_set())
+
+        def update(*_):
+            if value.get():
+                hint.place_forget()
+            else:
+                hint.place(x=2, rely=.5, anchor="w")
+            if value.get() != self.query:
+                self.query, self.first = value.get(), 0
+                changed()
+
+        value.trace_add("write", update)
+        # первый Esc очищает поиск, второй ведёт на главную
+        entry.bind("<Escape>", lambda e: (value.set(""), "break")[1] if value.get() else None)
+        entry.value = value  # переменная должна жить, пока живо поле
+        self.search = entry
+        update()
 
     def more(self):
         self.first += 4

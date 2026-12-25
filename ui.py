@@ -52,6 +52,8 @@ SHAPES = {
     "pen": [[4, 20, 5, 15, 16, 4, 20, 8, 9, 19, 4, 20], [13, 7, 17, 11]],
     "car": [[3, 17, 3, 12, 6, 6, 18, 6, 21, 12, 21, 17, 3, 17], [3, 12, 21, 12], [6, 17, 6, 20], [18, 17, 18, 20]],
     "gauge": [[4, 18, 3, 14, 4, 10, 7, 7, 12, 5, 17, 7, 20, 10, 21, 14, 20, 18], [12, 15, 16, 10]],
+    "search": [_circle(10, 10, 6), [15, 15, 20, 20]],
+    "star": [[12, 3, 14.6, 8.8, 21, 9.5, 16.2, 13.8, 17.6, 20, 12, 16.8, 6.4, 20, 7.8, 13.8, 3, 9.5, 9.4, 8.8, 12, 3]],
     "check": [[4, 12, 10, 18, 20, 6]],
     "user": [_circle(12, 8, 4), [4, 21, 5, 17, 8, 15, 16, 15, 19, 17, 20, 21]],
     "gear": [_circle(12, 12, 3), _circle(12, 12, 7), [12, 2, 12, 5], [12, 19, 12, 22], [2, 12, 5, 12],
@@ -65,7 +67,7 @@ SHAPES = {
 
 
 @functools.lru_cache(maxsize=None)
-def icon(name, color, size=18):
+def icon(name, color, size=18, filled=False):
     """Сглаженная иконка: рисуется вчетверо крупнее и уменьшается."""
     big = size * 4
     k, w = big / 24, round(big * 1.8 / 24)
@@ -81,6 +83,8 @@ def icon(name, color, size=18):
             draw.ellipse((cx - r - w / 2, cy - r - w / 2, cx + r + w / 2, cy + r + w / 2), outline=255, width=w)
             continue
         points = [(x * k, y * k) for x, y in zip(shape[::2], shape[1::2])]
+        if filled:
+            draw.polygon(points, fill=255)
         draw.line(points, fill=255, width=w, joint="curve")
         for point in points:
             dot(*point)
