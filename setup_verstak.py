@@ -3,9 +3,11 @@ import functools, os, subprocess, sys, threading, tkinter as tk, urllib.request
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
-BG, INK, MUTE, ACC = "#0d0915", "#ececee", "#8e8e93", "#3b2a66"
+from ui import font, icon
+
+BG, INK, MUTE, ACC = "#0d0915", "#f1eff6", "#aba6ba", "#4c3687"
 FIELD, LIGHT = "#1f1430", "#a98bff"
-EDGE, HOVER = "#33224f", "#4d3785"
+EDGE, HOVER = "#33224f", "#5e45a3"
 W = 460  # ширина содержимого окна
 PAYLOAD = Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "Verstak.exe"
 # Прямая ссылка https на Verstak.exe. Если пусто, программа берётся из самого установщика.
@@ -100,7 +102,7 @@ def rounded(parent, text, w, h, color, ink, command):
     img = pill(w, h, color)
     b = tk.Button(parent, text=text, image=img, compound="center", fg=ink, activeforeground=ink,
                   bg=BG, activebackground=BG, bd=0, relief="flat", cursor="hand2", highlightthickness=0,
-                  font=("Segoe UI", 11, "bold"), command=command)
+                  font=font(11, True), command=command)
     b.image = img
     return b
 
@@ -119,9 +121,9 @@ class Setup(tk.Tk):
         self.options()
         self.bar = tk.Canvas(self, width=W, height=28, bg=BG, highlightthickness=0)
         self.bar.create_text(2, 9, text="Готов к установке", anchor="w", fill=MUTE,
-                             font=("Segoe UI", 9), tags="status")
+                             font=font(9), tags="status")
         self.bar.create_text(W - 2, 9, text="0%", anchor="e", fill=LIGHT,
-                             font=("Segoe UI", 9, "bold"), tags="percent")
+                             font=font(9, True), tags="percent")
         self.bar.create_line(3, 22, W - 3, 22, width=4, capstyle="round", fill=FIELD)
         self.bar.pack(pady=(14, 10))
         self.button = rounded(self, "Установить", W, 42, ACC, "#ffffff", self.install)
@@ -140,28 +142,29 @@ class Setup(tk.Tk):
             head.create_polygon(24 - r, 24, 24 - r / 2, 24 - h, 24 + r / 2, 24 - h, 24 + r, 24,
                                 24 + r / 2, 24 + h, 24 - r / 2, 24 + h,
                                 outline=color, fill="", width=width)
-        head.create_text(58, 14, text="Верстак", anchor="w", fill=INK, font=("Segoe UI", 17, "bold"))
+        head.create_text(58, 14, text="Верстак", anchor="w", fill=INK, font=font(17, True))
         head.create_text(60, 37, text="Меню оформления · версия 2.4", anchor="w", fill=MUTE,
-                         font=("Segoe UI", 9))
-        close = rounded(head, "✕", 30, 30, FIELD, INK, self.destroy)
+                         font=font(9))
+        close = rounded(head, "", 30, 30, FIELD, INK, self.destroy)
+        close.config(image=icon("close", INK, 14), bg=BG, activebackground=FIELD, width=30, height=30)
         head.create_window(W, 0, window=close, anchor="ne")
         head.bind("<ButtonPress-1>", self.grab_window)
         head.bind("<B1-Motion>", self.drag_window)
 
     def folder_field(self):
         tk.Label(self, text="ПАПКА УСТАНОВКИ", bg=BG, fg=MUTE,
-                 font=("Segoe UI", 8, "bold")).pack(anchor="w", pady=(18, 4))
+                 font=font(8, True)).pack(anchor="w", pady=(18, 4))
         field = tk.Canvas(self, width=W, height=36, bg=BG, highlightthickness=0)
         field.image = pill(W, 36, FIELD, radius=12, edge=EDGE)
         field.create_image(0, 0, image=field.image, anchor="nw")
         entry = tk.Entry(field, textvariable=self.path, relief="flat", bd=0, highlightthickness=0,
-                         bg=FIELD, fg=INK, insertbackground=INK, font=("Segoe UI", 10))
+                         bg=FIELD, fg=INK, insertbackground=INK, font=font(10))
         field.create_window(14, 18, window=entry, anchor="w", width=W - 120)
         normal, lit = pill(88, 26, ACC, bg=FIELD), pill(88, 26, HOVER, bg=FIELD)
         change = tk.Button(field, text="Изменить", image=normal, compound="center", fg="#ffffff",
                            activeforeground="#ffffff", bg=FIELD, activebackground=FIELD, bd=0,
                            relief="flat", cursor="hand2", highlightthickness=0,
-                           font=("Segoe UI", 9, "bold"), padx=0, pady=0, command=self.choose)
+                           font=font(9, True), padx=0, pady=0, command=self.choose)
         change.bind("<Enter>", lambda e: change.config(image=lit))
         change.bind("<Leave>", lambda e: change.config(image=normal))
         field.create_window(W - 6, 18, window=change, anchor="e")
@@ -178,7 +181,7 @@ class Setup(tk.Tk):
         box.pack(pady=(12, 0))
 
     def toggle(self, box, y, title, var):
-        box.create_text(16, y, text=title, anchor="w", fill=INK, font=("Segoe UI", 10))
+        box.create_text(16, y, text=title, anchor="w", fill=INK, font=font(10))
         frames = []
         for i in range(13):
             t = i / 12

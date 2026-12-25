@@ -23,6 +23,7 @@ class Video:
 
     @staticmethod
     def _convert(frame):
+        frame = cv2.convertScaleAbs(frame, alpha=0.4, beta=7)  # фон приглушён, чтобы текст читался
         return Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
 
     def _decode(self):

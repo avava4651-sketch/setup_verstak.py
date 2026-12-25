@@ -4,8 +4,9 @@ import tkinter as tk
 from setup_verstak import BG, INK, MUTE, mix, pill
 from layer import Layer
 from tools import tr
+from ui import font
 
-PANEL, EDGE, TILE = "#170f24", "#2b1c44", "#120c1c"
+PANEL, EDGE, TILE = "#170f24", "#3b2a5e", "#120c1c"
 GOLD = "#b69cff"
 COLORS = ("#ffffff", "#3cff14", "#00e5ff", "#ff2bd1", "#ffe600", "#ff3b3b", "#a98bff")
 SHAPES = ("Точка", "Крест", "Крест + точка", "Крест с зазором", "Т-образный",
@@ -181,7 +182,7 @@ def crosshair(app):
         draw(view, 692, 58, data, big, "zoom")
 
     outline(view, 634, 8, 116, 100, 10)
-    view.create_text(692, 118, text=tr("ЛУПА"), fill=MUTE, font=("Segoe UI", 8))
+    view.create_text(692, 118, text=tr("ЛУПА"), fill=MUTE, font=font(8))
 
     grid = app.block(760, 212, 2)
     tiles = {}
@@ -212,7 +213,7 @@ def crosshair(app):
         icon = {**DEFAULT, "shape": name, "size": 4, "gap": 2, "width": 2, "outline": 0}
         draw(grid, x + 73, y + 18, icon, 1, tag)
         label = grid.create_text(x + 73, y + 38, text=tr(name), fill=mix(MUTE, GOLD, level / 8),
-                                 font=("Segoe UI", 8, "bold"), tags=tag)
+                                 font=font(8, True), tags=tag)
         tiles[name] = ({"level": level}, back, label)
         grid.tag_bind(tag, "<Button-1>", lambda e, n=name: choose(n))
         grid.tag_bind(tag, "<Enter>", lambda e, n=name: glow(n, True))
@@ -235,7 +236,7 @@ def slider(app, box, x, y, width, data, key, label, low, high, changed):
     """Жёлтый ползунок: кружок плавно едет за мышью."""
     tag, line_y = f"sl_{key}", y + 27
     state = {"pos": (data[key] - low) / (high - low)}
-    box.create_text(x, y + 8, text=label, anchor="w", fill=INK, font=("Segoe UI", 10, "bold"))
+    box.create_text(x, y + 8, text=label, anchor="w", fill=INK, font=font(10, True))
     number = box.create_text(x + width, y + 8, anchor="e", fill=GOLD, font=("Consolas", 10))
     box.create_line(x, line_y, x + width, line_y, width=6, capstyle="round", fill="#2f1e4a", tags=tag)
     bar = box.create_line(x, line_y, x, line_y, width=6, capstyle="round", fill=GOLD, tags=tag)

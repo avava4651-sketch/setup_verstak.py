@@ -19,6 +19,7 @@ import preview
 import tools
 from layer import Layer
 from tools import tr
+from ui import font, icon
 from video import Video
 from setup_verstak import ACC, BG, FIELD, INK, LIGHT, MUTE, Setup, mix, pill, rounded
 
@@ -80,14 +81,14 @@ def remove(game, name):
     return skipped
 
 
-PANEL, EDGE = "#170f24", "#2b1c44"
+PANEL, EDGE = "#170f24", "#3b2a5e"
 GOLD, GOLD_BG = "#a98bff", "#2a1f4a"
 # Боковая панель: (значок, название); строка без значка — заголовок группы
-MENU = [("⌂", "Главная"), ("≡", "Все моды"), ("", "Оружие и эффекты"),
-        ("⌖", "Оружие"), ("♪", "Звуки"), ("✳", "Эффекты"), ("⁄", "Трассеры"),
-        ("", "Экран и прицел"), ("✛", "Прицел"), ("▣", "Интерфейс"),
-        ("", "Мир и персонаж"), ("☁", "Небо и мир"), ("❄", "Зима"), ("♟", "Одежда"),
-        ("✒", "Тату"), ("⛍", "Транспорт"), ("◔", "Оптимизация")]
+MENU = [("home", "Главная"), ("grid", "Все моды"), ("", "Оружие и эффекты"),
+        ("weapon", "Оружие"), ("sound", "Звуки"), ("spark", "Эффекты"), ("tracer", "Трассеры"),
+        ("", "Экран и прицел"), ("aim", "Прицел"), ("layout", "Интерфейс"),
+        ("", "Мир и персонаж"), ("cloud", "Небо и мир"), ("snow", "Зима"), ("shirt", "Одежда"),
+        ("pen", "Тату"), ("car", "Транспорт"), ("gauge", "Оптимизация")]
 CATEGORIES = [name for icon, name in MENU[3:] if icon]
 CARDS = {}
 
@@ -103,7 +104,7 @@ def card(parent, w, h, radius=16):
 
 def write(canvas, x, y, value, size=11, color=INK, bold=False):
     canvas.create_text(x, y, text=value, anchor="w", fill=color,
-                       font=("Segoe UI", size, "bold" if bold else "normal"))
+                       font=font(size, bold))
 
 
 def canvas_button(canvas, x, y, w, label, color, command, ink="#ffffff"):
@@ -111,7 +112,7 @@ def canvas_button(canvas, x, y, w, label, color, command, ink="#ffffff"):
     canvas.images = getattr(canvas, "images", []) + [pill(w, 40, color, bg=PANEL)]
     canvas.create_image(x, y, image=canvas.images[-1], anchor="nw", tags=tag)
     canvas.create_text(x + w / 2, y + 20, text=label, fill=ink,
-                       font=("Segoe UI", 10, "bold"), tags=tag)
+                       font=font(10, True), tags=tag)
     if command is None:
         return
     canvas.tag_bind(tag, "<Button-1>", lambda e: command())
@@ -138,7 +139,7 @@ def fade_in(window, step=0):
 
 def text(parent, value, size=11, color=INK, bold=False, **pack):
     label = tk.Label(parent, text=value, bg=parent["bg"], fg=color, justify="left",
-                     font=("Segoe UI", size, "bold" if bold else "normal"))
+                     font=font(size, bold))
     label.pack(**(pack or {"anchor": "w"}))
     return label
 
@@ -203,11 +204,13 @@ class App(tk.Tk):
         head = tk.Frame(root, bg=BG, height=48)
         head.pack(fill="x", padx=14)
         head.pack_propagate(False)
-        rounded(head, "✕", 30, 30, FIELD, INK, self.destroy).pack(side="right")
-        tk.Button(head, text="—", command=self.minimize, bg=BG, fg=MUTE, activebackground=FIELD,
-                  activeforeground=INK, bd=0, highlightthickness=0, cursor="hand2",
-                  font=("Segoe UI", 11), width=3).pack(side="right", padx=8)
-        self.badge = tk.Label(head, bg=BG, fg=MUTE, font=("Segoe UI", 9))
+        close = rounded(head, "", 30, 30, FIELD, INK, self.destroy)
+        close.config(image=icon("close", INK, 14), activebackground=FIELD, width=30, height=30)
+        close.pack(side="right")
+        tk.Button(head, image=icon("minimize", MUTE, 16), command=self.minimize, bg=BG, activebackground=FIELD,
+                  bd=0, highlightthickness=0, cursor="hand2",
+                  width=30, height=30).pack(side="right", padx=8)
+        self.badge = tk.Label(head, bg=BG, fg=MUTE, font=font(9))
         self.badge.pack(side="right")
         title = text(head, "Верстак", 14, LIGHT, True, side="left")
         for widget in (head, title):
@@ -245,20 +248,20 @@ class App(tk.Tk):
     def draw_menu(self):
         side, y = self.side, 4
         side.delete("all")
-        for icon, name in MENU:
-            if not icon:
+        for glyph, name in MENU:
+            if not glyph:
                 write(side, 14, y + 12, tr(name), 8, MUTE, True)
                 y += 25 if name else 10
                 continue
-            self.menu_button(y, icon, name)
+            self.menu_button(y, glyph, name)
             y += 27
 
         # Три кнопки внизу: установленные, профиль, настройки
         for x, name in ((0, "Установленные"), (64, "Профиль"), (128, "Настройки")):
             self.quick_button(x, name)
-        side.create_text(93, 518, text=f"verstak  ·  v{VERSION}", fill=MUTE, font=("Segoe UI", 8))
+        side.create_text(93, 518, text=f"verstak  ·  v{VERSION}", fill=MUTE, font=font(8))
 
-    def menu_button(self, y, icon, name):
+    def menu_button(self, y, glyph, name):
         side, tag, active = self.side, f"m{y}", name == self.page
         if not hasattr(side, "glow"):
             clear = side is self.stage
@@ -267,16 +270,16 @@ class App(tk.Tk):
         back = side.create_image(0, y, image=side.glow[8 if active else 0], anchor="nw", tags=tag)
         bar = side.create_line(4, y + 7, 4, y + 20, width=3, capstyle="round",
                                fill=GOLD if active else BG, tags=tag)
-        sign = side.create_text(24, y + 13, text=icon, font=("Segoe UI Symbol", 11), tags=tag)
+        sign = side.create_image(24, y + 13, image=icon(glyph, LIGHT), tags=tag)
         label = side.create_text(44, y + 13, text=tr(name), anchor="w",
-                                 font=("Segoe UI", 10, "bold"), tags=tag)
+                                 font=font(10, True), tags=tag)
 
         def paint(level):
             side.itemconfig(back, image=side.glow[level],
                             state="hidden" if side is self.stage and not level else "normal")
             side.itemconfig(bar, fill=mix(BG, GOLD, level / 8))
-            side.itemconfig(sign, fill=mix(LIGHT, GOLD, level / 8))
-            side.itemconfig(label, fill=mix(INK, GOLD, level / 8))
+            side.itemconfig(sign, image=icon(glyph, mix(LIGHT, "#ffffff", level / 8)))
+            side.itemconfig(label, fill=mix(INK, "#ffffff", level / 8))
 
         self.animate_hover(tag, back, paint, name, active)
 
@@ -313,37 +316,12 @@ class App(tk.Tk):
         side.quick = getattr(side, "quick", {})
         side.quick[name] = frames
         back = side.create_image(x, 468, image=frames[8 if active else 0], anchor="nw", tags=tag)
-        cx, cy = x + 29, 485
-        lines, rings = f"l{x}", f"o{x}"
-
-        def line(*points, width=2):
-            side.create_line(*points, width=width, capstyle="round", joinstyle="round",
-                             tags=(tag, lines))
-
-        def ring(r):
-            side.create_oval(cx - r, cy - r, cx + r, cy + r, width=2, tags=(tag, rings))
-
-        if name == "Установленные":
-            for dy in (-6, 0, 6):
-                line(cx - 3, cy + dy, cx + 8, cy + dy)
-                line(cx - 8, cy + dy, cx - 7, cy + dy, width=3)
-        elif name == "Профиль":
-            line(cx - 8, cy - 8, cx + 4, cy - 8, cx + 8, cy - 4, cx + 8, cy + 8,
-                 cx - 8, cy + 8, cx - 8, cy - 8)
-            line(cx - 4, cy - 7, cx - 4, cy - 3, cx + 2, cy - 3, cx + 2, cy - 7)
-            line(cx - 4, cy + 7, cx - 4, cy + 2, cx + 4, cy + 2, cx + 4, cy + 7)
-        else:
-            ring(6)
-            ring(2)
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (.7, .7), (-.7, .7),
-                           (.7, -.7), (-.7, -.7)):
-                line(cx + 7 * dx, cy + 7 * dy, cx + 9 * dx, cy + 9 * dy, width=3)
+        glyph = {"Установленные": "check", "Профиль": "user", "Настройки": "gear"}[name]
+        sign = side.create_image(x + 29, 485, image=icon(glyph, LIGHT, 20), tags=tag)
 
         def paint(level):
-            color = mix("#aab1c9", GOLD, level / 8)
             side.itemconfig(back, image=frames[level])
-            side.itemconfig(lines, fill=color)
-            side.itemconfig(rings, outline=color)
+            side.itemconfig(sign, image=icon(glyph, mix("#aab1c9", "#ffffff", level / 8), 20))
 
         self.animate_hover(tag, back, paint, name, active)
 
@@ -378,7 +356,7 @@ class App(tk.Tk):
         box = self.block(width, 40, 6)
         box.images.append(pill(width, 40, ACC, bg=None))
         box.create_image(0, 0, image=box.images[-1], anchor="nw", tags="go")
-        box.create_text(width / 2, 20, text=value, fill="#ffffff", font=("Segoe UI", 10, "bold"), tags="go")
+        box.create_text(width / 2, 20, text=value, fill="#ffffff", font=font(10, True), tags="go")
         box.tag_bind("go", "<Button-1>", lambda e: command())
         box.tag_bind("go", "<Enter>", lambda e: box.config(cursor="hand2"))
         box.tag_bind("go", "<Leave>", lambda e: box.config(cursor=""))
@@ -440,10 +418,25 @@ class App(tk.Tk):
     def link(self, canvas, x, y, label, command, size=11, color=MUTE, anchor="center"):
         tag = f"h{x}_{y}"
         item = canvas.create_text(x, y, text=label, fill=color, anchor=anchor,
-                                  font=("Segoe UI", size, "bold"), tags=tag)
+                                  font=font(size, True), tags=tag)
 
         def enter(inside):
             canvas.itemconfig(item, fill=GOLD if inside else color)
+            canvas.config(cursor="hand2" if inside else "")
+
+        canvas.tag_bind(tag, "<Enter>", lambda e: enter(True))
+        canvas.tag_bind(tag, "<Leave>", lambda e: enter(False))
+        canvas.tag_bind(tag, "<Button-1>", lambda e: command())
+
+    def icon_link(self, canvas, x, y, glyph, command):
+        """Кнопка окна: крупная зона нажатия и подсветка при наведении."""
+        tag = f"w{x}_{y}"
+        canvas.images += [tk.PhotoImage(width=36, height=32), pill(36, 32, FIELD, radius=9, bg=None)]
+        back = canvas.create_image(x, y, image=canvas.images[-2], tags=tag)
+        canvas.create_image(x, y, image=icon(glyph, INK, 16), tags=tag)
+
+        def enter(inside, images=canvas.images[-2:]):
+            canvas.itemconfig(back, image=images[inside])
             canvas.config(cursor="hand2" if inside else "")
 
         canvas.tag_bind(tag, "<Enter>", lambda e: enter(True))
@@ -464,9 +457,9 @@ class App(tk.Tk):
 
         frame(stage, 8, 46, 194, 560)
         write(stage, 14, 24, "Верстак", 14, LIGHT, True)
-        stage.create_text(892, 24, text=self.badge["text"], anchor="e", fill=INK, font=("Segoe UI", 9))
-        self.link(stage, 924, 24, "—", self.minimize)
-        self.link(stage, 970, 24, "✕", self.destroy, 12, INK)
+        stage.create_text(892, 24, text=self.badge["text"], anchor="e", fill=INK, font=font(9))
+        self.icon_link(stage, 924, 24, "minimize", self.minimize)
+        self.icon_link(stage, 970, 24, "close", self.destroy)
         stage.bind("<ButtonPress-1>", lambda e: setattr(stage, "drag", e.y < 48)
                    or (e.y < 48 and Setup.grab_window(self, e)))
         stage.bind("<B1-Motion>", lambda e: getattr(stage, "drag", False) and Setup.drag_window(self, e))
@@ -485,9 +478,9 @@ class App(tk.Tk):
         if ready:
             write(stage, 244, 200, tr("Сборка {}", tools.game_build(self.game)), 9)
             write(stage, 244, 222, tr("Изменения можно откатить."), 9)
-            self.chip(stage, 244, 248, 190, "▷  " + tr("ИГРАТЬ"), self.launch, "white", bg=None)
-            self.chip(stage, 244, 290, 190, "↺  " + tr("Вернуть всё"),
-                      self.reset if state else None, bg=None)
+            self.chip(stage, 244, 248, 190, tr("ИГРАТЬ"), self.launch, "white", bg=None, glyph="play")
+            self.chip(stage, 244, 290, 190, tr("Вернуть всё"),
+                      self.reset if state else None, bg=None, glyph="undo")
         else:
             write(stage, 244, 200, tr("Где установлена Rob Run?"), 11, bold=True)
             write(stage, 244, 224, tr("Выберите папку с ROB RUN.exe. Это нужно один раз."), 9)
@@ -514,18 +507,17 @@ class App(tk.Tk):
             if i:
                 stage.create_line(x - 12, 406, x - 12, 460, fill="#4b3076")
 
-        icons = {name: icon for icon, name in MENU if icon}
+        icons = {name: glyph for glyph, name in MENU if glyph}
         for i, page in enumerate(("Все моды", "Одежда", "Небо и мир", "Прицел", "Интерфейс", "Оптимизация")):
             x, y, tag = 220 + i % 3 * 256, 482 + i // 3 * 60, f"tile{i}"
             # Прозрачная картинка делает кликабельной всю плитку
             area = tk.PhotoImage(width=248, height=52)
             stage.images.append(area)
             stage.create_image(x, y, image=area, anchor="nw", tags=tag)
-            stage.create_text(x + 24, y + 26, text=icons[page], fill=GOLD,
-                              font=("Segoe UI Symbol", 13), tags=tag)
+            stage.create_image(x + 24, y + 26, image=icon(icons[page], GOLD, 20), tags=tag)
             label = stage.create_text(x + 46, y + 26, text=tr(page), anchor="w", fill=INK,
-                                      font=("Segoe UI", 10, "bold"), tags=tag)
-            stage.create_text(x + 226, y + 24, text="›", fill=MUTE, font=("Segoe UI", 14), tags=tag)
+                                      font=font(10, True), tags=tag)
+            stage.create_image(x + 226, y + 26, image=icon("next", MUTE, 14), tags=tag)
 
             def enter(inside, item=label):
                 stage.itemconfig(item, fill=GOLD if inside else INK)
@@ -557,7 +549,7 @@ class App(tk.Tk):
             x, y = i // half * 386, i % half * 50
             frame(rows, x, y, 374, 44, 12)
             write(rows, x + 12, y + 14, tr(category), 10, bold=True)
-            write(rows, x + 12, y + 31, "✓ " + tr("в игре") if mods else tr("не установлено"), 8,
+            write(rows, x + 12, y + 31, tr("в игре") if mods else tr("не установлено"), 8,
                   GREEN if mods else MUTE)
             self.chip(rows, x + 288, y + 6, 76, tr("Убрать"),
                       (lambda m=mods: self.remove_many(m)) if mods else None, "danger")
@@ -582,7 +574,7 @@ class App(tk.Tk):
 
         def center(y, value, size=9, color=INK, bold=False):
             return box.create_text(230, y, text=value, fill=color, width=410, justify="center",
-                                   font=("Segoe UI", size, "bold" if bold else "normal"))
+                                   font=font(size, bold))
 
         for half, color in ((16, GOLD), (8, INK)):
             h = half * .866
@@ -593,7 +585,7 @@ class App(tk.Tk):
         saved = read_json(CONFIG).get("key", "")
         name = read_json(CONFIG).get("name") or os.environ.get("USERNAME") or tr("Игрок")
         write(box, 25, 148, tr("Аккаунт: {}", name[:30]), 9)
-        status = box.create_text(25, 182, anchor="w", fill=GOLD, width=410, font=("Segoe UI", 9),
+        status = box.create_text(25, 182, anchor="w", fill=GOLD, width=410, font=font(9),
                                  text=tr("Ключ сохранён. Сервер проверки не подключён." if saved
                                          else "Ключ не введён."))
         box.images.append(pill(420, 42, FIELD, radius=12, edge=GOLD))
@@ -643,14 +635,15 @@ class App(tk.Tk):
                 (435, 386, "e", "Профиль на сайте", lambda: visit(SITE_URL)),
                 (435, 414, "e", "Удалить ключ", forget)):
             tag = f"link{x}_{y}"
-            box.create_text(x, y, text=tr(label), anchor=anchor, fill=GOLD, font=("Segoe UI", 9), tags=tag)
+            box.create_text(x, y, text=tr(label), anchor=anchor, fill=GOLD, font=font(9), tags=tag)
             box.tag_bind(tag, "<Button-1>", lambda e, c=command: c())
             box.tag_bind(tag, "<Enter>", lambda e: box.config(cursor="hand2"))
             box.tag_bind(tag, "<Leave>", lambda e: box.config(cursor=""))
-        self.chip(box, 20, 468, 240, "↺  " + tr("Вернуть игру в оригинал"),
-                  restore if self.installed() else None, "danger", bg=BG)
+        self.chip(box, 20, 468, 240, tr("Вернуть игру в оригинал"),
+                  restore if self.installed() else None, "danger", bg=BG, glyph="undo")
         center(536, f"v{VERSION}", 8, MUTE)
-        close_button = rounded(box, "✕", 30, 30, FIELD, INK, done)
+        close_button = rounded(box, "", 30, 30, FIELD, INK, done)
+        close_button.config(image=icon("close", INK, 14), activebackground=FIELD, width=30, height=30)
         box.create_window(440, 36, window=close_button, anchor="e")
         window.bind("<Escape>", lambda e: done())
         box.bind("<ButtonPress-1>", lambda e: e.y < 70 and Setup.grab_window(window, e))
@@ -680,7 +673,7 @@ class App(tk.Tk):
             write(box, 18, 25, tr(title), 11, bold=True)
         return box
 
-    def chip(self, box, x, y, w, label, command, kind="line", bg=PANEL):
+    def chip(self, box, x, y, w, label, command, kind="line", bg=PANEL, glyph=None):
         """Кнопка-капсула: white — белая, line — контурная, danger — красная."""
         if isinstance(box, Layer) or box is self.stage:
             bg = None
@@ -696,8 +689,11 @@ class App(tk.Tk):
         box.images += [normal, hover]
         tag = f"b{x}_{y}"
         back = box.create_image(x, y, image=normal, anchor="nw", tags=tag)
-        box.create_text(x + w / 2, y + 16, text=label, fill=ink,
-                        font=("Segoe UI", 9, "bold"), tags=tag)
+        item = box.create_text(x + w / 2 + (11 if glyph else 0), y + 16, text=label, fill=ink,
+                               font=font(9, True), tags=tag)
+        if glyph:
+            left = box.bbox(item)[0]
+            box.create_image(left - 14, y + 16, image=icon(glyph, ink, 15), tags=tag)
         if command is None:
             return
 
@@ -750,7 +746,7 @@ class App(tk.Tk):
             if value == chosen:
                 app.create_image(x, 69, image=app.images[-1], anchor="nw", tags=tag)
             app.create_text(x + 45, 83, text=label, fill=INK if value == chosen else MUTE,
-                            font=("Segoe UI", 9, "bold"), tags=tag)
+                            font=font(9, True), tags=tag)
             app.tag_bind(tag, "<Button-1>", lambda e, v=value: self.set_option(language=v))
             app.tag_bind(tag, "<Enter>", lambda e: app.config(cursor="hand2"))
             app.tag_bind(tag, "<Leave>", lambda e: app.config(cursor=""))
@@ -836,9 +832,17 @@ class App(tk.Tk):
             card = self.block(540, 50, 3)
             on = name in state
             frame(card, 0, 0, 540, 50, color=GOLD if on else EDGE)
-            write(card, 18, 25, name.split("/")[-1][:50], 11, bold=True)
+            hit_tag = f"row{card.prefix}"
+            card.images.append(tk.PhotoImage(width=460, height=50))
+            card.create_image(0, 0, image=card.images[-1], anchor="nw", tags=hit_tag)
+            card.create_text(18, 25, text=name.split("/")[-1][:44], anchor="w", fill=INK,
+                             font=font(11, True), tags=hit_tag)
+            card.tag_bind(hit_tag, "<Button-1>", lambda e, n=name, o=on: self.switch(n, o))
+            card.tag_bind(hit_tag, "<Enter>", lambda e, c=card: c.config(cursor="hand2"))
+            card.tag_bind(hit_tag, "<Leave>", lambda e, c=card: c.config(cursor=""))
             self.toggle(card, 474, 14, on, lambda value, n=name, o=on: self.switch(n, o))
         if len(names) > 5:
+            self.line_of_text(f"{self.first + 1}–{min(self.first + 4, len(names))} / {len(names)}", 9, MUTE)
             self.button(tr("Ещё моды"), self.more, 140)
         if self.installed():
             self.button(tr("Вернуть всё"), self.reset, 140)
